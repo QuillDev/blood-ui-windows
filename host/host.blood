@@ -4,26 +4,26 @@ namespace host
 @target(os: "windows")
 @export("blood_ui_capabilities")
 pub fn blood_ui_capabilities() -> u64 {
-    ui.CAP_TRIS | ui.CAP_HOTKEYS | ui.CAP_EXTERNAL_TEX | ui.CAP_UI_SCALE | ui.CAP_PANEL_ORIGIN | ui.CAP_LAYER_OVERLAY | ui.CAP_SCREEN_SHARE_PRIV | ui.CAP_IME
+    ui.CAP_TRIS | ui.CAP_HOTKEYS | ui.CAP_EXTERNAL_TEX | ui.CAP_UI_SCALE | ui.CAP_PANEL_ORIGIN | ui.CAP_LAYER_OVERLAY | ui.CAP_SCREEN_SHARE_PRIV | ui.CAP_A11Y | ui.CAP_IME
 }
 @target(os: "windows")
 @export("blood_ui_now_ns")
 pub fn blood_ui_now_ns() -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         now()
     } }
 }
 @target(os: "windows")
 @export("blood_ui_open")
 pub fn blood_ui_open(w: u64, h: u64, title: [u8], kind: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         open(w, h, text_from(title), kind)
     } }
 }
 @target(os: "windows")
 @export("blood_ui_close")
 pub fn blood_ui_close(host: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         if host == 0 { return 0 }
         let h = Host { at: host }
         let s = h.read()
@@ -37,7 +37,7 @@ pub fn blood_ui_close(host: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_adopt")
 pub fn blood_ui_adopt(host: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win } {
+    provide { std.Unsafe } { provide { Win, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -46,13 +46,17 @@ pub fn blood_ui_adopt(host: u64) -> u64 {
         for id in s.hotkeys { if id != 0 && s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
         h.cancel_ime()
         let arrow = Win.load_cursor(0, 32_512)
+        let reader = new_tree(host, "")
+        tree_close(s.reader)
         h.edit { mut s =>
+            s.reader = reader
             s.hotkeys = [0; 16]
             s.cursor = arrow
             s.half = 0
             s.mods = 0
             s.ime = ui.ImeCursor.inactive()
         }
+        h.tell_reader()
         let at = now()
         h.inbox { mut q =>
             // Only a quit carries over to the new owner.
@@ -72,7 +76,7 @@ pub fn blood_ui_adopt(host: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_set_visible")
 pub fn blood_ui_set_visible(host: u64, visible: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -86,7 +90,7 @@ pub fn blood_ui_set_visible(host: u64, visible: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_set_title")
 pub fn blood_ui_set_title(host: u64, title: [u8]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -96,7 +100,7 @@ pub fn blood_ui_set_title(host: u64, title: [u8]) -> u64 {
 @target(os: "windows")
 @export("blood_ui_set_theme")
 pub fn blood_ui_set_theme(host: u64, light: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -109,7 +113,7 @@ pub fn blood_ui_set_theme(host: u64, light: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_set_window_level")
 pub fn blood_ui_set_window_level(host: u64, level: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -121,7 +125,7 @@ pub fn blood_ui_set_window_level(host: u64, level: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_set_logical_size")
 pub fn blood_ui_set_logical_size(host: u64, w_pt: u32, h_pt: u32) {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return () }
         defer h.leave()
         let s = h.read()
@@ -138,7 +142,7 @@ pub fn blood_ui_set_logical_size(host: u64, w_pt: u32, h_pt: u32) {
 @target(os: "windows")
 @export("blood_ui_set_min_size")
 pub fn blood_ui_set_min_size(host: u64, min_w_pt: f32, min_h_pt: f32) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -157,7 +161,7 @@ pub fn blood_ui_set_min_size(host: u64, min_w_pt: f32, min_h_pt: f32) -> u64 {
 @target(os: "windows")
 @export("blood_ui_set_cursor")
 pub fn blood_ui_set_cursor(host: u64, kind: u32) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -182,7 +186,7 @@ pub fn blood_ui_set_overlay_hits(host: u64, rects: [ui.engine.ClipRect], blockin
 @target(os: "windows")
 @export("blood_ui_toggle_fullscreen")
 pub fn blood_ui_toggle_fullscreen(host: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -192,7 +196,7 @@ pub fn blood_ui_toggle_fullscreen(host: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_post_event")
 pub fn blood_ui_post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -205,7 +209,7 @@ pub fn blood_ui_post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u
 @target(os: "windows")
 @export("blood_ui_poll")
 pub fn blood_ui_poll(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -215,7 +219,7 @@ pub fn blood_ui_poll(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]) -> 
 @target(os: "windows")
 @export("blood_ui_poll_live")
 pub fn blood_ui_poll_live(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent], on_live: Option<std.ffi.CFn<ui.LiveEventCAbi>>, ctx: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -225,7 +229,7 @@ pub fn blood_ui_poll_live(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]
 @target(os: "windows")
 @export("blood_ui_wait")
 pub fn blood_ui_wait(wait_ms: u64) {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         if wait_ms == 0 { return }
         for h in thread_hosts() { if h.read().in_live { return } }
         let _ = Win.wait_input(0, [0], std.num.min(wait_ms, 2000).to_u32(), 0x4ff, 4)
@@ -235,7 +239,7 @@ pub fn blood_ui_wait(wait_ms: u64) {
 @target(os: "windows")
 @export("blood_ui_present_frame")
 pub fn blood_ui_present_frame(host: u64, quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], icons: [ui.engine.IconRun], runs: [ui.engine.TextRun], text_bytes: [u8], strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst], clips: [ui.engine.ClipRect], flags: u64, sidebar_w_milli: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -269,7 +273,7 @@ pub fn blood_ui_present_frame(host: u64, quads: [ui.engine.QuadInst], tris: [ui.
 @target(os: "windows")
 @export("blood_ui_gpu_fence")
 pub fn blood_ui_gpu_fence(host: u64, token: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -283,7 +287,7 @@ pub fn blood_ui_gpu_fence(host: u64, token: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_font")
 pub fn blood_ui_font(host: u64, face: u64, spec: [u8], weight: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -300,7 +304,7 @@ pub fn blood_ui_field_offsets(_host: u64, _text: [u8], _size_pt: f32, _face: u64
 @target(os: "windows")
 @export("blood_ui_clipboard_read")
 pub fn blood_ui_clipboard_read(host: u64, mut out: [u8]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -310,7 +314,7 @@ pub fn blood_ui_clipboard_read(host: u64, mut out: [u8]) -> u64 {
 @target(os: "windows")
 @export("blood_ui_clipboard_write")
 pub fn blood_ui_clipboard_write(host: u64, text: [u8]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -320,7 +324,7 @@ pub fn blood_ui_clipboard_write(host: u64, text: [u8]) -> u64 {
 @target(os: "windows")
 @export("blood_ui_measure_text")
 pub fn blood_ui_measure_text(host: u64, text: [u8], size_pt: f32, weight: u64, family: [u8]) -> f32 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0.0 }
         defer h.leave()
         let s = h.read()
@@ -333,7 +337,7 @@ pub fn blood_ui_measure_text(host: u64, text: [u8], size_pt: f32, weight: u64, f
 @target(os: "windows")
 @export("blood_ui_font_metrics")
 pub fn blood_ui_font_metrics(host: u64, size_pt: f32, face: u64, mut out: [f32]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -349,7 +353,7 @@ pub fn blood_ui_font_metrics(host: u64, size_pt: f32, face: u64, mut out: [f32])
 @target(os: "windows")
 @export("blood_ui_image")
 pub fn blood_ui_image(host: u64, id: u64, rgba: [u8], w: u64, h_px: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -361,7 +365,7 @@ pub fn blood_ui_image(host: u64, id: u64, rgba: [u8], w: u64, h_px: u64) -> u64 
 @target(os: "windows")
 @export("blood_ui_image_release")
 pub fn blood_ui_image_release(host: u64, id: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -372,7 +376,7 @@ pub fn blood_ui_image_release(host: u64, id: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_screenshot")
 pub fn blood_ui_screenshot(host: u64, path: [u8]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -383,7 +387,7 @@ pub fn blood_ui_screenshot(host: u64, path: [u8]) -> u64 {
 @target(os: "windows")
 @export("blood_ui_read_pixels")
 pub fn blood_ui_read_pixels(host: u64, mut dst: [u8]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -420,7 +424,7 @@ pub fn blood_ui_window_display(host: u64, mut out: [ui.DisplayMetrics]) -> u64 {
 @target(os: "windows")
 @export("blood_ui_set_ui_scale")
 pub fn blood_ui_set_ui_scale(host: u64, scale_milli: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -428,6 +432,7 @@ pub fn blood_ui_set_ui_scale(host: u64, scale_milli: u64) -> u64 {
         let k = std.num.clamp(scale_milli, 750, 1600).to_f32() / 1000.0
         if k == s.ui_scale { return 1 }
         h.edit { mut s => s.ui_scale = k }
+        h.tell_reader()
         h.fit_window()
         1
     } }
@@ -435,7 +440,7 @@ pub fn blood_ui_set_ui_scale(host: u64, scale_milli: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_ui_scale")
 pub fn blood_ui_ui_scale(host: u64) -> f32 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 1.0 }
         defer h.leave()
         let s = h.read()
@@ -477,7 +482,7 @@ pub fn blood_ui_set_glass(_host: u64, _knobs: [ui.GlassKnobs]) -> u64 { 0 }
 @target(os: "windows")
 @export("blood_ui_upload_external_pixels")
 pub fn blood_ui_upload_external_pixels(host: u64, slot: u64, pixels: [u8], w: u64, h_px: u64, row_bytes: u64, order: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -488,7 +493,7 @@ pub fn blood_ui_upload_external_pixels(host: u64, slot: u64, pixels: [u8], w: u6
 @target(os: "windows")
 @export("blood_ui_clear_external_texture")
 pub fn blood_ui_clear_external_texture(host: u64, slot: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -505,7 +510,7 @@ pub fn blood_ui_haptic(_host: u64, _kind: u64) -> u64 { 0 }
 @target(os: "windows")
 @export("blood_ui_set_screen_share_private")
 pub fn blood_ui_set_screen_share_private(host: u64, hidden: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -518,7 +523,7 @@ pub fn blood_ui_set_dock_icon_visible(_host: u64, _visible: u64) -> u64 { 0 }
 @target(os: "windows")
 @export("blood_ui_panel_has_key_focus")
 pub fn blood_ui_panel_has_key_focus(host: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words } {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -571,10 +576,24 @@ pub fn blood_ui_reload_shaders(_host: u64, _msl: [u8]) -> u64 { 0 }
 pub fn blood_ui_shader_reload_status(_host: u64, mut _msg_out: [u8]) -> u64 { 0 }
 @target(os: "windows")
 @export("blood_ui_a11y_update")
-pub fn blood_ui_a11y_update(_host: u64, _nodes: [ui.engine.A11yNode], _removed: [u64], _text_bytes: [u8], _focus_id: u64, _focus_changed: u64) -> u64 { 0 }
+pub fn blood_ui_a11y_update(host: u64, nodes: [ui.engine.A11yNode], removed: [u64], text_bytes: [u8], focus_id: u64, focus_changed: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if tree_update(s.reader, nodes, removed, text_bytes, focus_id, focus_changed != 0) { 1 } else { 0 }
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_a11y_announce")
-pub fn blood_ui_a11y_announce(_host: u64, _text: [u8], _polite: u64) -> u64 { 0 }
+pub fn blood_ui_a11y_announce(host: u64, text: [u8], polite: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if tree_say(s.reader, text_from(text), polite != 0) { 1 } else { 0 }
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_set_ime_cursor")
 pub fn blood_ui_set_ime_cursor(host: u64, cursor: [ui.ImeCursor]) -> u64 {

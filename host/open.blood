@@ -16,7 +16,7 @@ fn register() needs { std.Unsafe, Win } {
     })
 }
 
-fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win } {
+fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win, Reader } {
     let at = Win.calloc(1, std.mem.size_of<Shell>() + std.mem.size_of<Inbox>())
     if at == 0 { return 0 }
     let h = Host { at: at }
@@ -26,6 +26,7 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
     let headless = scripted || o.daemon || flag(kind, 0x100)
     let wake = Win.new_event(0, 0, 0, 0)
     let arrow = Win.load_cursor(0, 32_512)
+    let reader = new_tree(at, title)
     h.edit { mut s =>
         s.users = 1
         s.thread = 0
@@ -44,6 +45,7 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
         s.frame_limit = o.frames
         s.script_len = if o.frames == 0 { 240 } else { std.num.max(o.frames, 16) }
         s.cursor = arrow
+        s.reader = reader
     }
     if headless {
         h.inbox { mut q => q.custom = !scripted }
@@ -65,6 +67,7 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
     }
     let dpi = Win.dpi_of(window)
     h.edit { mut s => s.window = window; s.scale = if dpi < 48 { 1.0 } else { dpi.to_f32() / 96.0 } }
+    h.tell_reader()
     if s.ignores_mouse { let _ = Win.layered(window, 0, 255, 2) }
     h.fit_window()
     if h.keep_on_screen() { h.tell_size() }

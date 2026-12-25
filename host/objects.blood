@@ -1,0 +1,380 @@
+/// The objects Windows' UI Automation asks questions of. Each stands for one thing in the window, or for the window itself when its number is 0.
+/// An object starts with six interfaces of two words each, a function table and the object's own address, so one set of functions serves them all.
+namespace host
+
+const COUNT: u64 = 96
+const TREE: u64 = 104
+const ID: u64 = 112
+
+/// Makes an object with one user.
+fn new_object(tree: u64, id: u64) -> u64 needs { std.Unsafe, Win } {
+    let o = Win.calloc(1, 120)
+    Win.lock(tree)
+    let t = tree_at(tree).read()
+    std.ffi.MutPtr.from_raw<u64>(tree + 8).write(t.users + 1)
+    Win.unlock(tree)
+    let at: [u64; 6] = [0, 56, 128, 168, 200, 248]
+    for i in 0..6u64 { put<u64>(o + i * 16, [t.tables + at[i], o]) }
+    put<u64>(o + COUNT, [1u64, tree, id])
+    o
+}
+fn count_by(o: u64, more: bool) -> u64 needs { std.Unsafe, Win } {
+    let tree = peek64(o + TREE)
+    Win.lock(tree)
+    let n = if more { peek64(o + COUNT) + 1 } else { peek64(o + COUNT) - 1 }
+    put<u64>(o + COUNT, [n])
+    Win.unlock(tree)
+    n
+}
+fn object_leave(o: u64) needs { std.Unsafe, Win } {
+    if count_by(o, false) != 0 { return }
+    let tree = peek64(o + TREE)
+    Win.release(o)
+    tree_leave(tree)
+}
+
+/// What an object stands for right now.
+struct Look { tree: Tree, at: i32, item: Option<Item>, label: Vec<u16>, value: Vec<u16> }
+/// `.None` when it is no longer in the window.
+fn look(o: u64) -> Option<Look> needs { std.Unsafe, Win } {
+    let tree = peek64(o + TREE)
+    let id = peek64(o + ID)
+    Win.lock(tree)
+    let t = tree_at(tree).read()
+    let at = if t.gone { -1 } else { find_item(t, id) }
+    let out: Option<Look> = .None
+    if !t.gone && (id == 0 || at >= 0) {
+        out = .Some(if at < 0 { Look { tree: t, at: at, item: .None, label: units_at(t.title), value: [] } } else {
+            let e = item_at(t, at)
+            Look { tree: t, at: at, item: .Some(e), label: units_at(e.label), value: units_at(e.value) }
+        })
+    }
+    Win.unlock(tree)
+    out
+}
+fn role(l: Look) -> u8 { if l.item is .Some(e) { e.role } else { 0xff } }
+/// Hands over interface `i` of the thing with this number, or nothing.
+fn give(out: u64, tree: u64, id: Option<u64>, i: u64) needs { std.Unsafe, Win } {
+    put<u64>(out, [if id is .Some(n) { new_object(tree, n) + i * 16 } else { 0 }])
+}
+
+@target(os: "windows")
+@c_fn("blood_ui_reader_query")
+pub fn reader_query(me: u64, id: u64, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        let o = peek64(me + 8)
+        put<u64>(out, [0u64])
+        let root = peek64(o + ID) == 0
+        let r = if look(o) is .Some(l) { role(l) } else { 0xff }
+        let which: Option<u64> = if is_id(id, ANY_OBJECT) || is_id(id, SIMPLE) { .Some(0) } else if is_id(id, FRAGMENT) { .Some(1) }
+        else if root && is_id(id, FRAGMENT_ROOT) { .Some(2) } else if presses(r) && is_id(id, INVOKE) { .Some(3) }
+        else if r == FIELD && is_id(id, VALUE) { .Some(4) } else if r == SWITCH && is_id(id, TOGGLE) { .Some(5) } else { .None }
+        let .Some(i) = which else { return REFUSED }
+        let _ = count_by(o, true)
+        put<u64>(out, [o + i * 16])
+        0
+    } }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_add")
+pub fn reader_add(me: u64) -> u32 { provide { std.Unsafe } { provide { Win } { count_by(peek64(me + 8), true).to_u32() } } }
+@target(os: "windows")
+@c_fn("blood_ui_reader_release")
+pub fn reader_release(me: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        let o = peek64(me + 8)
+        let left = peek64(o + COUNT) - 1
+        object_leave(o)
+        left.to_u32()
+    } }
+}
+/// Answers come from this program, on the window's own thread.
+@target(os: "windows")
+@c_fn("blood_ui_reader_options")
+pub fn reader_options(_me: u64, out: u64) -> u32 { provide { std.Unsafe } { put<u32>(out, [0x21u32]); 0 } }
+
+@target(os: "windows")
+@c_fn("blood_ui_reader_pattern")
+pub fn reader_pattern(me: u64, what: i32, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        let o = peek64(me + 8)
+        put<u64>(out, [0u64])
+        let .Some(l) = look(o) else { return 0 }
+        let r = role(l)
+        let i: u64 = if what == 10_000 && presses(r) { 3 } else if what == 10_002 && r == FIELD { 4 } else if what == 10_015 && r == SWITCH { 5 } else { return 0 }
+        let _ = count_by(o, true)
+        put<u64>(out, [o + i * 16])
+        0
+    } }
+}
+
+fn text_answer(move units: Vec<u16>) -> (u64, u64) needs { Win } { (8, Win.new_bstr(wide_units(move units))) }
+fn yes(v: bool) -> (u64, u64) { (11, if v { 0xffff } else { 0 }) }
+fn control(role: u8) -> u64 {
+    match role { 0 => 50_026, 1 => 50_028, 3 => 50_008, 4 => 50_007, 5 | 6 => 50_020, 7 => 50_000, 8 => 50_004, 9 => 50_002, 10 => 50_032, _ => 50_033 }
+}
+/// The kind and value of a property. Kind 0 means there is no answer.
+fn answer(l: Look, what: i32) -> (u64, u64) needs { std.Unsafe, Win } {
+    let .Some(e) = l.item else {
+        return match what {
+            30_003 => (3, 50_032)
+            30_005 => text_answer(l.label.clone())
+            30_010 | 30_016 | 30_017 => yes(true)
+            // Windows answers for the window itself, unless something inside has the keyboard.
+            30_008 => if l.tree.focus != 0 { yes(false) } else { (0, 0) }
+            30_107 => text_answer(std.utf16.utf8_to_utf16("Blood UI Native UIA Provider"))
+            _ => (0, 0)
+        }
+    }
+    let on = e.flags & DISABLED == 0
+    let focused = l.tree.focus == e.id
+    let value = l.value.len() != 0
+    match what {
+        30_003 => (3, control(e.role))
+        30_005 => if l.label.len() != 0 { text_answer(l.label.clone()) } else { (0, 0) }
+        30_045 => if value || e.role == FIELD { text_answer(l.value.clone()) } else { (0, 0) }
+        30_046 => if e.role == FIELD { yes(true) } else { (0, 0) }
+        30_086 => if e.role == SWITCH { (3, switch_state(e.flags, l.value).to_u64()) } else { (0, 0) }
+        // The value again as a hint, where nothing else says it.
+        30_013 => {
+            let said = e.role == LABEL || e.role == HEADING || e.role == LIST_ITEM || e.role == FIELD || (e.role == SWITCH && text_of(l.value) == "mixed")
+            if value && !said && l.value != l.label { text_answer(l.value.clone()) } else { (0, 0) }
+        }
+        30_010 => yes(on)
+        30_008 => yes(focused)
+        30_009 => yes(on && (focused || presses(e.role) || e.role == FIELD || e.role == EMBED || e.flags & SELECTABLE != 0))
+        30_016 | 30_017 => yes(true)
+        30_152 => if e.of != 0 { (3, e.place.to_u64()) } else { (0, 0) }
+        30_153 => if e.of != 0 { (3, e.of.to_u64()) } else { (0, 0) }
+        _ => (0, 0)
+    }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_property")
+pub fn reader_property(me: u64, what: i32, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<u64>(out, [0u64, 0, 0])
+        let .Some(l) = look(peek64(me + 8)) else { return NOT_THERE }
+        let (kind, value) = answer(l, what)
+        put<u64>(out, [kind, value])
+        0
+    } }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_host_part")
+pub fn reader_host_part(me: u64, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<u64>(out, [0u64])
+        let o = peek64(me + 8)
+        if peek64(o + ID) != 0 { return 0 }
+        let .Some(l) = look(o) else { return 0 }
+        if l.tree.window == 0 || l.tree.host_of == 0 { 0 } else { call(l.tree.host_of, l.tree.window, out).to_u32() }
+    } }
+}
+
+@target(os: "windows")
+@c_fn("blood_ui_reader_go")
+pub fn reader_go(me: u64, way: u32, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<u64>(out, [0u64])
+        let o = peek64(me + 8)
+        let .Some(l) = look(o) else { return NOT_THERE }
+        let up: i32 = -1
+        let to = if l.item is .Some(e) {
+            if way == 0 && e.up < 0 { give(out, peek64(o + TREE), .Some(0), 1); return 0 }
+            match way { 0 => e.up, 1 => e.after, 2 => e.before, 3 => e.first, 4 => e.last, _ => up }
+        } else { match way { 3 => l.tree.first, 4 => l.tree.last, _ => up } }
+        if to < 0 { return 0 }
+        let tree = peek64(o + TREE)
+        Win.lock(tree)
+        let t = tree_at(tree).read()
+        let id = if !t.gone && to.to_u64() < t.count { item_at(t, to).id } else { 0 }
+        Win.unlock(tree)
+        if id != 0 { give(out, tree, .Some(id), 1) }
+        0
+    } }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_run_id")
+pub fn reader_run_id(me: u64, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<u64>(out, [0u64])
+        let id = peek64(peek64(me + 8) + ID)
+        // Windows numbers the window itself.
+        if id == 0 { return 0 }
+        let list = Win.new_array(3, 0, 3)
+        if list == 0 { return 0x8007_000e }
+        let parts: [u32; 3] = [3, id.to_u32(), (id >> 32).to_u32()]
+        for i in 0..3i32 { let at = i; let v = parts[i.to_u64()]; let _ = Win.fill_array(list, mut at, mut v) }
+        put<u64>(out, [list])
+        0
+    } }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_bounds")
+pub fn reader_bounds(me: u64, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<f64>(out, [0.0f64, 0.0, 0.0, 0.0])
+        let .Some(l) = look(peek64(me + 8)) else { return NOT_THERE }
+        let w = l.tree.window
+        let .Some(e) = l.item else {
+            let r = Rect {}
+            if w != 0 && (Win.frame_bounds(w, 9, mut r, 16) >= 0 || Win.window_rect(w, mut r) != 0) {
+                put<f64>(out, [r.left.to_f64(), r.top.to_f64(), (r.right - r.left).to_f64(), (r.bottom - r.top).to_f64()])
+            }
+            return 0
+        }
+        let tree = peek64(peek64(me + 8) + TREE)
+        Win.lock(tree)
+        let t = tree_at(tree).read()
+        let at = find_item(t, e.id)
+        let (x, y) = if at < 0 { (0.0f32, 0.0f32) } else { corner(t, at) }
+        Win.unlock(tree)
+        let k = t.scale
+        let p = Point { x: round(x * k), y: round(y * k) }
+        if w != 0 { let _ = Win.to_screen(w, mut p) }
+        let wide = if std.f32.is_finite(e.w) { std.f32.max(e.w, 0.0) * k } else { 0.0 }
+        let tall = if std.f32.is_finite(e.h) { std.f32.max(e.h, 0.0) * k } else { 0.0 }
+        put<f64>(out, [p.x.to_f64(), p.y.to_f64(), wide.to_f64(), tall.to_f64()])
+        0
+    } }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_nothing")
+pub fn reader_nothing(_me: u64, out: u64) -> u32 { provide { std.Unsafe } { put<u64>(out, [0u64]); 0 } }
+
+/// Passes a press or a request for the keyboard on to the app.
+fn act(o: u64, what: u32) -> u32 needs { std.Unsafe, Win } {
+    let .Some(l) = look(o) else { return NOT_THERE }
+    let .Some(e) = l.item else { return 0 }
+    if what == 1 && !presses(e.role) { return NOT_OFFERED }
+    if e.flags & DISABLED != 0 { return NOT_ENABLED }
+    if what == 1 && e.role == SWITCH && e.flags & READ_ONLY != 0 { return NOT_ALLOWED }
+    let tree = peek64(o + TREE)
+    Win.lock(tree)
+    let gone = tree_at(tree).read().gone
+    if !gone {
+        let h = Host { at: l.tree.host }
+        if h.push(PRESSED_BY_READER, what, e.id.to_u32().to_i32(), (e.id >> 32).to_u32().to_i32()) { h.wake(false) }
+    }
+    Win.unlock(tree)
+    if gone { NOT_THERE } else { 0 }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_focus")
+pub fn reader_focus(me: u64) -> u32 { provide { std.Unsafe } { provide { Win } { act(peek64(me + 8), 2) } } }
+@target(os: "windows")
+@c_fn("blood_ui_reader_press")
+pub fn reader_press(me: u64) -> u32 { provide { std.Unsafe } { provide { Win } { act(peek64(me + 8), 1) } } }
+@target(os: "windows")
+@c_fn("blood_ui_reader_root")
+pub fn reader_root(me: u64, out: u64) -> u32 { provide { std.Unsafe } { provide { Win } { give(out, peek64(peek64(me + 8) + TREE), .Some(0), 2); 0 } } }
+
+/// The smallest thing under a point on the screen, and the later one of two the same size.
+@target(os: "windows")
+@c_fn("blood_ui_reader_at_point")
+pub fn reader_at_point(me: u64, x: f64, y: f64, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<u64>(out, [0u64])
+        let tree = peek64(peek64(me + 8) + TREE)
+        let window = tree_at(tree).read().window
+        let p = Point { x: std.f64.round(x).to_i32(), y: std.f64.round(y).to_i32() }
+        if window != 0 { let _ = Win.to_client(window, mut p) }
+        Win.lock(tree)
+        let t = tree_at(tree).read()
+        let px = p.x.to_f32() / t.scale
+        let py = p.y.to_f32() / t.scale
+        let best: Option<f32> = .None
+        let id: u64 = 0
+        if !t.gone {
+            for i in 0..t.count {
+                let e = item_at(t, i.to_i32())
+                if !std.f32.is_finite(e.w) || !std.f32.is_finite(e.h) || e.w <= 0.0 || e.h <= 0.0 { continue }
+                let (ex, ey) = corner(t, i.to_i32())
+                let smaller = if best is .Some(b) { e.w * e.h <= b } else { true }
+                if smaller && px >= ex && px <= ex + e.w && py >= ey && py <= ey + e.h { best = .Some(e.w * e.h); id = e.id }
+            }
+        }
+        Win.unlock(tree)
+        if t.gone { return NOT_THERE }
+        give(out, tree, .Some(id), 1)
+        0
+    } }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_focused")
+pub fn reader_focused(me: u64, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<u64>(out, [0u64])
+        let o = peek64(me + 8)
+        let .Some(l) = look(o) else { return NOT_THERE }
+        if l.tree.focus != 0 { give(out, peek64(o + TREE), .Some(l.tree.focus), 1) }
+        0
+    } }
+}
+
+/// `ui` has no way to take text from a screen reader yet, so fields can be read but not written.
+@target(os: "windows")
+@c_fn("blood_ui_reader_write")
+pub fn reader_write(me: u64, _text: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(l) = look(peek64(me + 8)) else { return NOT_THERE }
+        let .Some(e) = l.item else { return NOT_OFFERED }
+        if e.role != FIELD { NOT_OFFERED } else if e.flags & DISABLED != 0 { NOT_ENABLED } else { NOT_ALLOWED }
+    } }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_read")
+pub fn reader_read(me: u64, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<u64>(out, [0u64])
+        let .Some(l) = look(peek64(me + 8)) else { return NOT_THERE }
+        if role(l) != FIELD { return NOT_OFFERED }
+        put<u64>(out, [Win.new_bstr(wide_units(l.value.clone()))])
+        0
+    } }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_read_only")
+pub fn reader_read_only(me: u64, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<u32>(out, [1u32])
+        let .Some(l) = look(peek64(me + 8)) else { return NOT_THERE }
+        if role(l) != FIELD { NOT_OFFERED } else { 0 }
+    } }
+}
+@target(os: "windows")
+@c_fn("blood_ui_reader_state")
+pub fn reader_state(me: u64, out: u64) -> u32 {
+    provide { std.Unsafe } { provide { Win } {
+        put<u32>(out, [0u32])
+        let .Some(l) = look(peek64(me + 8)) else { return NOT_THERE }
+        let .Some(e) = l.item else { return NOT_OFFERED }
+        if e.role != SWITCH { return NOT_OFFERED }
+        put<u32>(out, [switch_state(e.flags, l.value)])
+        0
+    } }
+}
+
+pub shareable extern service Reader {
+    @target(os: "windows") @c_symbol("blood_ui_reader_query") fn query() -> std.ffi.CFn<fn(u64, u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_add") fn add() -> std.ffi.CFn<fn(u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_release") fn release() -> std.ffi.CFn<fn(u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_options") fn options() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_pattern") fn pattern() -> std.ffi.CFn<fn(u64, i32, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_property") fn property() -> std.ffi.CFn<fn(u64, i32, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_host_part") fn host_part() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_go") fn go() -> std.ffi.CFn<fn(u64, u32, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_run_id") fn run_id() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_bounds") fn bounds() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_nothing") fn nothing() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_focus") fn focus() -> std.ffi.CFn<fn(u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_root") fn root() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_at_point") fn at_point() -> std.ffi.CFn<fn(u64, f64, f64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_focused") fn focused() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_press") fn press() -> std.ffi.CFn<fn(u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_write") fn write() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_read") fn read() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_read_only") fn read_only() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_reader_state") fn state() -> std.ffi.CFn<fn(u64, u64) -> u32>
+}

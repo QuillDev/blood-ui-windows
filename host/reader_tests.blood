@@ -1,0 +1,22 @@
+namespace host
+
+fn thing(id: u64, parent: u64) -> Item { Item { id: id, parent: parent, x: 0.0, y: 0.0, w: 1.0, h: 1.0, place: 0, of: 0, role: 0, flags: 0, label: 0, value: 0 } }
+
+test "children are read in order, and a missing parent means the window" {
+    let v: Vec<Item> = [thing(1, 0), thing(2, 1), thing(3, 1), thing(4, 99)]
+    let (first, last) = link(mut v)
+    assert first == 0 && last == 3
+    assert v[0].first == 1 && v[0].last == 2 && v[1].after == 2 && v[2].before == 1
+    assert v[3].up == -1 && v[0].after == 3
+}
+test "things that claim to be inside each other still link up without a loop" {
+    let v: Vec<Item> = [thing(1, 2), thing(2, 1), thing(3, 3)]
+    let (first, last) = link(mut v)
+    assert v[0].up == 1 && v[1].up == -1 && v[2].up == -1
+    assert first == 1 && last == 2
+}
+test "a switch is on, off or mixed" {
+    assert switch_state(CHECKED, []) == 1
+    assert switch_state(0, std.utf16.utf8_to_utf16("mixed")) == 2
+    assert switch_state(0, std.utf16.utf8_to_utf16("off")) == 0
+}

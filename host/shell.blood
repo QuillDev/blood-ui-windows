@@ -62,6 +62,9 @@ struct Shell {
     /// When to try the card again after losing it.
     retry: u64
 
+    /// What screen readers see. See `reader.blood`.
+    reader: u64
+
     animating: bool
     next_tick: u64
     script_step: u64
@@ -279,13 +282,14 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
         t.close()
         h.edit { mut s => s.text = 0 }
     }
+    tree_close(s.reader)
     if s.window != 0 {
         let _ = Win.set_long(s.window, -21, 0)
         let _ = Win.destroy_window(s.window)
     }
     let _ = Win.close_handle(s.wake_event)
     if s.com { Win.com_stop() }
-    h.edit { mut s => s.window = 0; s.wake_event = 0 }
+    h.edit { mut s => s.window = 0; s.wake_event = 0; s.reader = 0 }
 }
 
 fn Host.drop_key(h: Host, id: u32) -> bool needs { std.Unsafe, Win } {

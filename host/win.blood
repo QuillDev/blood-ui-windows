@@ -110,6 +110,14 @@ pub shareable extern service Win {
     @target(os: "windows") fn tick_rate(mut t: i64) -> i32 = "QueryPerformanceFrequency";
     @target(os: "windows") fn create_file(@ptr path: [u16], access: u32, share: u32, security: u64, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW";
     @target(os: "windows") fn write_file(f: u64, @ptr from: [u8], n: u32, mut wrote: u32, later: u64) -> i32 = "WriteFile";
+    @target(os: "windows") fn new_bstr(@ptr s: [u16]) -> u64 = "SysAllocString";
+    @target(os: "windows") fn drop_bstr(s: u64) = "SysFreeString";
+    @target(os: "windows") fn new_array(kind: u16, from: i32, n: u32) -> u64 = "SafeArrayCreateVector";
+    @target(os: "windows") fn fill_array(a: u64, mut i: i32, mut v: u32) -> i32 = "SafeArrayPutElement";
+    @target(os: "windows") fn frame_bounds(w: u64, what: u32, mut r: Rect, size: u32) -> i32 = "DwmGetWindowAttribute";
+    @target(os: "windows") fn to_screen(w: u64, mut p: Point) -> i32 = "ClientToScreen";
+    @target(os: "windows") fn to_client(w: u64, mut p: Point) -> i32 = "ScreenToClient";
+    @indirect fn ask(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64;
     @target(os: "windows") fn command_line() -> u64 = "GetCommandLineW";
     @target(os: "windows") fn set_error(e: u32) = "SetLastError";
     @target(os: "windows") fn com_start(reserved: u64, how: u32) -> i32 = "CoInitializeEx";

@@ -69,6 +69,9 @@ fn Host.typed(h: Host, unit: u64, flags: u64) needs { std.Unsafe, Win } {
     if c != 0 { let _ = h.push(TEXT, mods | repeated(flags), 0, c.to_i32()) }
 }
 
+/// Keeps screen readers looking at the right place.
+fn Host.tell_reader(h: Host) needs { std.Unsafe, Win } { let s = h.read(); tree_fit(s.reader, s.window, s.full_scale()) }
+
 fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> needs { std.Unsafe, Win } {
     let s = h.read()
     match m {
@@ -82,6 +85,16 @@ fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> need
             if b & 0xffff != 1 { return .None }
             let _ = Win.set_cursor(s.cursor)
             return .Some(1)
+        }
+        // A screen reader asks for the window's contents.
+        0x3d => {
+            if b.to_u32() != 0xffff_ffe7 || s.reader == 0 { return .None }
+            let f = tree_at(s.reader).read().answer
+            if f == 0 { return .None }
+            let o = new_object(s.reader, 0)
+            let v = Win.ask(f, window, a, b, o)
+            object_leave(o)
+            return .Some(v)
         }
         0x24 => {
             if s.least_w <= 0.0 && s.least_h <= 0.0 { return .None }
@@ -98,6 +111,7 @@ fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> need
             if dpi >= 48 { h.edit { mut s => s.scale = dpi.to_f32() / 96.0 } }
             let r = std.ffi.Ptr.from_raw<Rect>(b).read()
             let _ = h.place(r.left, r.top, r.right - r.left, r.bottom - r.top, 0)
+            h.tell_reader()
             if h.alive() && h.measure() { h.tell_size() }
         }
         0x05 => if a != 1 && b & 0xffff_ffff != 0 && h.measure() { h.resized() }
