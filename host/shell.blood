@@ -57,6 +57,8 @@ struct Shell {
 
     /// The renderer, in a box. 0 until the first drawing, and again after the card is lost.
     gpu: u64
+    /// The text engine, in a box, opened the first time text is measured or drawn.
+    text: u64
     /// When to try the card again after losing it.
     retry: u64
 
@@ -271,6 +273,11 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
         let g = std.hot.box_into_inner<Gpu>(s.gpu)
         g.close()
         h.edit { mut s => s.gpu = 0 }
+    }
+    if s.text != 0 {
+        let t = std.hot.box_into_inner<Text>(s.text)
+        t.close()
+        h.edit { mut s => s.text = 0 }
     }
     if s.window != 0 {
         let _ = Win.set_long(s.window, -21, 0)

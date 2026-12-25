@@ -1,0 +1,14 @@
+namespace host
+
+fn letters(text: str) -> Vec<Letter> { [Letter { face: 1, id: 0, glyph: 1, em: 24, space: b == 0x20, step: 10.0, x: 0.0, y: 0.0 } for b in std.bytes.of_str(text).view_of()] }
+
+test "a paragraph breaks at spaces, and the space goes with the break" {
+    assert breaks(letters("one two three"), 75.0) == [(0u64, 7u64), (8, 13)]
+}
+test "a word wider than the box breaks where it runs out of room" {
+    assert breaks(letters("abcdefgh"), 30.0) == [(0u64, 3u64), (3, 6), (6, 8)]
+}
+test "a line that just fits stays whole" {
+    assert breaks(letters("abc def"), 70.0) == [(0u64, 7u64)]
+    assert breaks(letters(""), 70.0) == [(0u64, 0u64)]
+}

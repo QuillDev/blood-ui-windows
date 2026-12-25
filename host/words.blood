@@ -1,0 +1,118 @@
+/// The two small objects DirectWrite asks about the text it is shaping: one hands it the letters, the other takes down where each script starts.
+namespace host
+
+const ANY_OBJECT: [u32; 4] = [0, 0, 0xc0, 0x4600_0000]
+const SOURCE: [u32; 4] = [0x688e_1a58, 0x47c8_5094, 0xcefb_c8ad, 0x2be9_0aa6]
+const SINK: [u32; 4] = [0x5810_cd44, 0x4701_0ca0, 0xc5be_fab3, 0xf6e4_2a18]
+const REFUSED: u32 = 0x8000_4002
+const FAILED: u32 = 0x8000_4005
+const SCRIPTS: u64 = 1024
+
+fn is_id(at: u64, id: [u32]) -> bool needs { std.Unsafe } {
+    for i in 0..4u64 { if peek32(at + i * 4) != id[i] { return false } }
+    true
+}
+
+@target(os: "windows")
+@c_fn("blood_ui_words_query")
+pub fn words_query(me: u64, id: u64, out: u64) -> u32 {
+    provide { std.Unsafe } {
+        let known = is_id(id, ANY_OBJECT) || is_id(id, SOURCE) || is_id(id, SINK)
+        put<u64>(out, [if known { me } else { 0 }])
+        if known { 0 } else { REFUSED }
+    }
+}
+/// Both objects live as long as the text engine, so nobody has to count them.
+@target(os: "windows")
+@c_fn("blood_ui_words_count")
+pub fn words_count(_me: u64) -> u32 { 1 }
+
+/// The letters' object holds its functions, then the letters, how many there are, and an empty language name.
+@target(os: "windows")
+@c_fn("blood_ui_words_at")
+pub fn words_at(me: u64, from: u32, letters: u64, count: u64) -> u32 {
+    provide { std.Unsafe } {
+        let all = peek64(me + 16)
+        let left = if from.to_u64() < all { all - from.to_u64() } else { 0 }
+        put<u64>(letters, [if left == 0 { 0 } else { peek64(me + 8) + from.to_u64() * 2 }])
+        put<u32>(count, [left.to_u32()])
+        0
+    }
+}
+@target(os: "windows")
+@c_fn("blood_ui_words_before")
+pub fn words_before(me: u64, from: u32, letters: u64, count: u64) -> u32 {
+    provide { std.Unsafe } {
+        let any = from != 0 && from.to_u64() <= peek64(me + 16)
+        put<u64>(letters, [if any { peek64(me + 8) } else { 0 }])
+        put<u32>(count, [if any { from } else { 0 }])
+        0
+    }
+}
+@target(os: "windows")
+@c_fn("blood_ui_words_direction")
+pub fn words_direction(_me: u64) -> u32 { 0 }
+@target(os: "windows")
+@c_fn("blood_ui_words_language")
+pub fn words_language(me: u64, from: u32, count: u64, name: u64) -> u32 {
+    provide { std.Unsafe } {
+        let all = peek64(me + 16)
+        put<u32>(count, [if from.to_u64() < all { (all - from.to_u64()).to_u32() } else { 0 }])
+        put<u64>(name, [peek64(me + 24)])
+        0
+    }
+}
+@target(os: "windows")
+@c_fn("blood_ui_words_numbers")
+pub fn words_numbers(me: u64, from: u32, count: u64, how: u64) -> u32 {
+    provide { std.Unsafe } {
+        let all = peek64(me + 16)
+        put<u32>(count, [if from.to_u64() < all { (all - from.to_u64()).to_u32() } else { 0 }])
+        put<u64>(how, [0u64])
+        0
+    }
+}
+
+/// The script object holds its functions, a count, and then a start, a length and 8 bytes about the script for each.
+@target(os: "windows")
+@c_fn("blood_ui_script_at")
+pub fn script_at(me: u64, from: u32, count: u32, script: u64) -> u32 {
+    provide { std.Unsafe } {
+        let n = peek64(me + 8)
+        if n >= SCRIPTS { return FAILED }
+        put<u32>(me + 16 + n * 16, [from, count, peek32(script), peek32(script + 4)])
+        put<u64>(me + 8, [n + 1])
+        0
+    }
+}
+@target(os: "windows")
+@c_fn("blood_ui_script_other")
+pub fn script_other(_me: u64, _from: u32, _count: u32, _what: u64) -> u32 { 0 }
+@target(os: "windows")
+@c_fn("blood_ui_script_level")
+pub fn script_level(_me: u64, _from: u32, _count: u32, _a: u8, _b: u8) -> u32 { 0 }
+
+pub shareable extern service Words {
+    @target(os: "windows") @c_symbol("blood_ui_words_query") fn query() -> std.ffi.CFn<fn(u64, u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_words_count") fn count() -> std.ffi.CFn<fn(u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_words_at") fn at() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_words_before") fn before() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_words_direction") fn direction() -> std.ffi.CFn<fn(u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_words_language") fn language() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_words_numbers") fn numbers() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_script_at") fn script() -> std.ffi.CFn<fn(u64, u32, u32, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_script_other") fn other() -> std.ffi.CFn<fn(u64, u32, u32, u64) -> u32>
+    @target(os: "windows") @c_symbol("blood_ui_script_level") fn level() -> std.ffi.CFn<fn(u64, u32, u32, u8, u8) -> u32>
+}
+
+/// Makes the letters' object, then the script object.
+fn new_words() -> (u64, u64) needs { std.Unsafe, Win, Words } {
+    let at = Win.calloc(1, 160 + 16 + SCRIPTS * 16)
+    if at == 0 { return (0, 0) }
+    let sink = at + 160
+    put<u64>(at, [at + 40, 0, 0, at + 32])
+    put<u64>(at + 40, [Words.query().raw(), Words.count().raw(), Words.count().raw(), Words.at().raw(), Words.before().raw(), Words.direction().raw(), Words.language().raw(), Words.numbers().raw()])
+    put<u64>(at + 104, [Words.query().raw(), Words.count().raw(), Words.count().raw(), Words.script().raw(), Words.other().raw(), Words.level().raw(), Words.other().raw()])
+    put<u64>(sink, [at + 104, 0])
+    (at, sink)
+}

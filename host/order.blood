@@ -33,6 +33,13 @@ fn arrange<T: std.Copy + std.Storable>(from: [T], most: u64, key: T -> u32 from 
     Sorted { items: [from[o.1].clone() for o in order], keys: [o.0 for o in order] }
 }
 
+/// Sorts things that already have their places, keeping the order given within each.
+fn in_order<T: std.Copy + std.Storable>(move items: Vec<T>, move keys: Vec<u32>) -> Sorted<T> {
+    let order: Vec<(u32, u64)> = [(keys[i], i) for i in 0..keys.len()]
+    order.sort_by { (a: (u32, u64), b: (u32, u64)) -> std.Ordering => a.0.cmp(b.0) }
+    Sorted { items: [items[o.1].clone() for o in order], keys: [o.0 for o in order] }
+}
+
 /// Adds something under everything else.
 fn Sorted.put_first<T: std.Copy + std.Storable>(mut s: Sorted<T>, move item: T) {
     s.items.reverse()

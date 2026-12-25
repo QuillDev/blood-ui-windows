@@ -1,0 +1,103 @@
+/// The Windows icon that stands in for each symbol name `ui` uses.
+namespace host
+
+/// `code` is its place in the Windows icon font. `plain` is for when that font is missing.
+struct Symbol { name: str, code: u32, plain: str }
+
+const SYMBOLS: [Symbol; 83] = [
+    Symbol { name: "star", code: 0xe734, plain: "☆" }
+    Symbol { name: "star.fill", code: 0xe735, plain: "★" }
+    Symbol { name: "folder", code: 0xe8b7, plain: "□" }
+    Symbol { name: "folder.fill", code: 0xe8b7, plain: "■" }
+    Symbol { name: "doc", code: 0xe8a5, plain: "□" }
+    Symbol { name: "doc.fill", code: 0xe8a5, plain: "■" }
+    Symbol { name: "doc.text", code: 0xe8a5, plain: "□" }
+    Symbol { name: "doc.on.doc", code: 0xe8c8, plain: "□" }
+    Symbol { name: "arrow.up", code: 0xe74a, plain: "↑" }
+    Symbol { name: "arrow.down", code: 0xe74b, plain: "↓" }
+    Symbol { name: "arrow.left", code: 0xe72b, plain: "←" }
+    Symbol { name: "arrow.right", code: 0xe72a, plain: "→" }
+    Symbol { name: "arrow.clockwise", code: 0xe72c, plain: "↻" }
+    Symbol { name: "arrow.counterclockwise", code: 0xe7a7, plain: "↺" }
+    Symbol { name: "arrow.up.message.fill", code: 0xe8bd, plain: "↑" }
+    Symbol { name: "arrow.down.circle", code: 0xe896, plain: "↓" }
+    Symbol { name: "chevron.up", code: 0xe70e, plain: "▴" }
+    Symbol { name: "chevron.down", code: 0xe70d, plain: "▾" }
+    Symbol { name: "chevron.left", code: 0xe76b, plain: "◂" }
+    Symbol { name: "chevron.right", code: 0xe76c, plain: "▸" }
+    Symbol { name: "chevron.down.square.fill", code: 0xe70d, plain: "▾" }
+    Symbol { name: "chevron.right.square.fill", code: 0xe76c, plain: "▸" }
+    Symbol { name: "plus", code: 0xe710, plain: "+" }
+    Symbol { name: "plus.circle", code: 0xe710, plain: "+" }
+    Symbol { name: "plus.circle.fill", code: 0xe710, plain: "+" }
+    Symbol { name: "minus", code: 0xe738, plain: "-" }
+    Symbol { name: "minus.circle", code: 0xe738, plain: "-" }
+    Symbol { name: "xmark", code: 0xe711, plain: "×" }
+    Symbol { name: "xmark.circle", code: 0xe711, plain: "×" }
+    Symbol { name: "xmark.circle.fill", code: 0xe711, plain: "×" }
+    Symbol { name: "checkmark", code: 0xe73e, plain: "✓" }
+    Symbol { name: "checkmark.circle", code: 0xe73e, plain: "✓" }
+    Symbol { name: "checkmark.circle.fill", code: 0xe73e, plain: "✓" }
+    Symbol { name: "magnifyingglass", code: 0xe721, plain: "?" }
+    Symbol { name: "gear", code: 0xe713, plain: "*" }
+    Symbol { name: "gearshape", code: 0xe713, plain: "*" }
+    Symbol { name: "gearshape.fill", code: 0xe713, plain: "*" }
+    Symbol { name: "trash", code: 0xe74d, plain: "×" }
+    Symbol { name: "trash.fill", code: 0xe74d, plain: "×" }
+    Symbol { name: "pencil", code: 0xe70f, plain: "/" }
+    Symbol { name: "square.and.pencil", code: 0xe70f, plain: "/" }
+    Symbol { name: "paperplane", code: 0xe724, plain: "▸" }
+    Symbol { name: "paperplane.fill", code: 0xe724, plain: "▸" }
+    Symbol { name: "bell", code: 0xea8f, plain: "!" }
+    Symbol { name: "bell.fill", code: 0xea8f, plain: "!" }
+    Symbol { name: "sparkles", code: 0xe734, plain: "*" }
+    Symbol { name: "bolt", code: 0xe945, plain: "!" }
+    Symbol { name: "bolt.fill", code: 0xe945, plain: "!" }
+    Symbol { name: "flame", code: 0x1f525, plain: "🔥" }
+    Symbol { name: "flame.fill", code: 0x1f525, plain: "🔥" }
+    Symbol { name: "pin", code: 0xe718, plain: "•" }
+    Symbol { name: "pin.fill", code: 0xe840, plain: "•" }
+    Symbol { name: "slider.horizontal.3", code: 0xe71c, plain: "=" }
+    Symbol { name: "rectangle.split.2x1.fill", code: 0xe8a9, plain: "=" }
+    Symbol { name: "text.alignleft", code: 0xe8e4, plain: "=" }
+    Symbol { name: "message", code: 0xe8bd, plain: "•" }
+    Symbol { name: "message.fill", code: 0xe8bd, plain: "•" }
+    Symbol { name: "bubble.left", code: 0xe8bd, plain: "•" }
+    Symbol { name: "bubble.left.fill", code: 0xe8bd, plain: "•" }
+    Symbol { name: "info.circle", code: 0xe946, plain: "i" }
+    Symbol { name: "exclamationmark.triangle", code: 0xe7ba, plain: "!" }
+    Symbol { name: "play.fill", code: 0xe768, plain: "▸" }
+    Symbol { name: "pause.fill", code: 0xe769, plain: "=" }
+    Symbol { name: "stop.fill", code: 0xe71a, plain: "■" }
+    Symbol { name: "ellipsis", code: 0xe712, plain: "…" }
+    Symbol { name: "line.3.horizontal", code: 0xe700, plain: "=" }
+    Symbol { name: "sidebar.left", code: 0xe8a9, plain: "=" }
+    Symbol { name: "terminal", code: 0xe756, plain: ">" }
+    Symbol { name: "terminal.fill", code: 0xe756, plain: ">" }
+    Symbol { name: "lock", code: 0xe72e, plain: "•" }
+    Symbol { name: "lock.fill", code: 0xe72e, plain: "•" }
+    Symbol { name: "eye", code: 0xe7b3, plain: "o" }
+    Symbol { name: "eye.slash", code: 0xe8f4, plain: "-" }
+    Symbol { name: "link", code: 0xe71b, plain: "#" }
+    Symbol { name: "globe", code: 0xe774, plain: "o" }
+    Symbol { name: "clock", code: 0xe823, plain: "o" }
+    Symbol { name: "calendar", code: 0xe787, plain: "#" }
+    Symbol { name: "person", code: 0xe77b, plain: "o" }
+    Symbol { name: "person.fill", code: 0xe77b, plain: "o" }
+    Symbol { name: "house", code: 0xe80f, plain: "^" }
+    Symbol { name: "house.fill", code: 0xe80f, plain: "^" }
+    Symbol { name: "square.and.arrow.up", code: 0xe72d, plain: "^" }
+    Symbol { name: "tray", code: 0xe8f1, plain: "=" }
+]
+
+/// What to draw for a symbol: the text, and whether it comes from the icon font.
+fn symbol(name: str, icons: bool) -> (str, bool) {
+    for s in SYMBOLS {
+        if s.name == name {
+            // The flame is an emoji, not one of the icons.
+            let own = icons && s.code < 0x1_0000
+            return (if own { std.text.from_scalar(s.code) } else { s.plain.clone() }, own)
+        }
+    }
+    ("•", false)
+}
