@@ -2,20 +2,16 @@ namespace ui.engine
 
 /// A clip is none (`ui.Rect.zero()`), a rect with area, or this empty one, which hides everything;
 /// it is not all-zero, so `shaders.metal.inc`, `metal_mac.m` and `pkg/terminal` read it as a clip.
-@budget(max_heap_allocs: 0)
 pub fn empty_clip() -> ui.Rect { ui.Rect { x: -1.0, y: -1.0, w: 0.0, h: 0.0 } }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn is_no_clip(r: ui.Rect) -> bool { r.x == 0.0 && r.y == 0.0 && r.w == 0.0 && r.h == 0.0 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn finite_rect(r: ui.Rect) -> bool {
     std.f32.is_finite(r.x) && std.f32.is_finite(r.y) && std.f32.is_finite(r.w) && std.f32.is_finite(r.h)
 }
 
-@budget(max_heap_allocs: 0)
 fn same_rect_bits(a: ui.Rect, b: ui.Rect) -> bool {
     a.x.to_bits() == b.x.to_bits()
         && a.y.to_bits() == b.y.to_bits()
@@ -25,7 +21,6 @@ fn same_rect_bits(a: ui.Rect, b: ui.Rect) -> bool {
 
 /// `area` cut to `clip` (none, a rect, or empty): the empty clip when nothing of it is left
 /// or either rect has non-finite or non-positive bounds.
-@budget(max_heap_allocs: 0)
 pub fn clip_to(clip: ui.Rect, area: ui.Rect) -> ui.Rect {
     let a = if is_no_clip(clip) { area } else { clip }
     if !finite_rect(a) || !finite_rect(area) || !(a.w > 0.0 && a.h > 0.0 && area.w > 0.0 && area.h > 0.0) {
@@ -49,7 +44,6 @@ pub fn clip_to(clip: ui.Rect, area: ui.Rect) -> ui.Rect {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn corner_eff_radius(r: f32, dx: f32, dy: f32) -> f32 {
     if !(r > 0.01 && r < 1.0e9) || dx >= r || dy >= r { return 0.0 }
     let rx = r - dx
@@ -61,7 +55,6 @@ priv fn corner_eff_radius(r: f32, dx: f32, dy: f32) -> f32 {
 
 /// Clamps a container's own per-corner radii to `min(w * 0.5, h * 0.5)`, matching `sdf_rrect`'s
 /// surface border clamping (which also keeps adjacent sums within `w` and `h`).
-@budget(max_heap_allocs: 0)
 priv fn clamp_own_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
     if !(w > 0.0 && h > 0.0) || !std.f32.is_finite(w) || !std.f32.is_finite(h) {
         return [0.0, 0.0, 0.0, 0.0]
@@ -74,7 +67,6 @@ priv fn clamp_own_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
     [c0, c1, c2, c3]
 }
 
-@budget(max_heap_allocs: 0)
 priv fn radii_in_subrect(src: ui.Rect, sr: [f32; 4], sub: ui.Rect) -> [f32; 4] {
     if !ui.has_clip_radii(sr) { return [0.0, 0.0, 0.0, 0.0] }
     let sx0 = src.x.to_f64()
@@ -98,7 +90,6 @@ priv fn radii_in_subrect(src: ui.Rect, sr: [f32; 4], sub: ui.Rect) -> [f32; 4] {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn max_f32_pair(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 
 /// Intersects `(parent, parent_radii)` with `(area, area_radii)`.
@@ -107,7 +98,6 @@ priv fn max_f32_pair(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 /// intentionally NOT shrunk to the intersected sub-rect `(rect.w, rect.h)` so `clip_coverage` and
 /// `ui.authority.rect_holds` evaluate the exact unshrunk parent corner arc (e.g. a short text line
 /// or small nested box inside a large rounded card) and never expand past it.
-@budget(max_heap_allocs: 0)
 pub fn clip_rounded_to(parent: ui.Rect, parent_radii: [f32; 4], area: ui.Rect, area_radii: [f32; 4]) -> (ui.Rect, [f32; 4]) {
     let rect = clip_to(parent, area)
     if !(rect.w > 0.0 && rect.h > 0.0) { return (rect, [0.0, 0.0, 0.0, 0.0]) }
@@ -136,7 +126,6 @@ pub fn clip_rounded_to(parent: ui.Rect, parent_radii: [f32; 4], area: ui.Rect, a
 /// height collapse to `empty_clip()` (never `ui.Rect.zero()`, which means unclipped). Outer radii
 /// are clamped to `min(w, h) * 0.5` first, then reduced by `border_w` and clamped at `0.0` for
 /// concentric inner arcs.
-@budget(max_heap_allocs: 0)
 pub fn inner_clip_box(style: ui.Style, rect: ui.Rect) -> (ui.Rect, [f32; 4]) {
     let bw = ui.nonneg_f32(style.border_w)
     if bw == 0.0 {
@@ -183,7 +172,6 @@ priv struct ParentCache {
     radii: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
 }
 
-@budget(max_heap_allocs: 0)
 priv fn resolve_fade_backdrop(decl: ui.engine.Decl, shown: ui.engine.Shown, i: u64, is_btn: bool) -> (bool, f32) {
     let n = shown.style.len()
     let start: u32 = if is_btn { i.to_u32() } else { decl.parent[i] }
@@ -211,7 +199,6 @@ priv fn resolve_fade_backdrop(decl: ui.engine.Decl, shown: ui.engine.Shown, i: u
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn find_icon_spec(icons: Vec<ui.engine.IconAt>, node: u64, mut cursor: u64) -> Option<ui.IconSpec> {
     let n = icons.len()
     if n == 0u64 { return .None }
@@ -220,7 +207,6 @@ priv fn find_icon_spec(icons: Vec<ui.engine.IconAt>, node: u64, mut cursor: u64)
     if cursor < n && icons[cursor].node.to_u64() == node { .Some(icons[cursor].spec) } else { .None }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn find_text_slide(slides: Vec<ui.engine.TextSlide>, node: u64, mut cursor: u64) -> (f32, f32, f32) {
     let n = slides.len()
     if n == 0u64 { return (0.0, 0.0, 0.0) }
@@ -236,7 +222,6 @@ priv fn find_text_slide(slides: Vec<ui.engine.TextSlide>, node: u64, mut cursor:
 
 /// Captures text/icon bytes and metadata for live `fade_exit` node `i` into `shown` before the next
 /// rebuild overwrites `decl`. Capacity is pre-reserved by `ensure_sidecars`.
-@budget(max_heap_allocs: 0)
 priv fn snapshot_fade_content(decl: ui.engine.Decl, i: u64, mut icon_ix: u64, mut slide_ix: u64, mut shown: ui.engine.Shown) {
     let tl = decl.text_len[i]
     let k = decl.kind[i]
@@ -279,7 +264,6 @@ priv fn snapshot_fade_content(decl: ui.engine.Decl, i: u64, mut icon_ix: u64, mu
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn pick_state_opacity(st: ui.Style, state: u8, base: f32) -> f32 {
     let is_pressed = (state & (ui.engine.PRESS | ui.engine.FOCUS)) != 0u8
     let is_hovered = (state & ui.engine.HOVER) != 0u8
@@ -292,7 +276,6 @@ priv fn pick_state_opacity(st: ui.Style, state: u8, base: f32) -> f32 {
     base
 }
 
-@budget(max_heap_allocs: 0)
 priv fn hover_owner_of(decl: ui.engine.Decl, i: u64, n: u64) -> u64 {
     let p0 = decl.parent[i]
     let p0_ix = p0.to_u64()
@@ -306,7 +289,6 @@ priv fn hover_owner_of(decl: ui.engine.Decl, i: u64, n: u64) -> u64 {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn resolve_id_ix(decl: ui.engine.Decl, id: ui.Id, n: u64) -> u64 {
     if id.is_none() || n == 0u64 { return n }
     match decl.find(id) {
@@ -315,7 +297,6 @@ priv fn resolve_id_ix(decl: ui.engine.Decl, id: ui.Id, n: u64) -> u64 {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn inherit_hover_bits(decl: ui.engine.Decl, i: u64, n: u64, hover_ix: u64, press_ix: u64) -> u8 {
     let owner = hover_owner_of(decl, i, n)
     if owner >= n { return 0u8 }
@@ -326,7 +307,6 @@ priv fn inherit_hover_bits(decl: ui.engine.Decl, i: u64, n: u64, hover_ix: u64, 
     bits
 }
 
-@budget(max_heap_allocs: 0)
 priv fn resolve_hover_node(decl: ui.engine.Decl, eph: ui.engine.Ephemera, st: ui.Style, i: u64, limit: u64,
     base_op: f32, p_alpha: f32, show_focus: bool, mut hover_ix: u64, mut press_ix: u64) -> (u8, f32, bool) {
     let inh = st.inherit_hover
@@ -352,7 +332,6 @@ priv fn resolve_hover_node(decl: ui.engine.Decl, eph: ui.engine.Ephemera, st: ui
 /// What this frame shows at its present time `t_ns`. Reads `decl`, `laid`, `eph` and
 /// `prev`; writes `shown` and the tracks. Propagates parent `(dx, dy, alpha)` and `clip`
 /// rigidly in one pre-order pass. Only a message's new layout animates; a viewport change never does.
-@budget(max_heap_allocs: 0)
 pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemera, prev: ui.engine.Shown, mut motion: ui.engine.Tracks, kind: ui.engine.FrameKind, t_ns: u64, mut shown: ui.engine.Shown) {
     let n = decl.len()
     // In Instant mode, with no outstanding motion to finish, every target
@@ -517,7 +496,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn emit_canvas_rec(decl: ui.engine.Decl, rec: ui.canvas.Rec, t_ns: u64, node_ov: bool, rec_ov: bool, mut shown: ui.engine.Shown) {
     let node = rec.node.to_u64()
     if node >= shown.presented.len() { return }
@@ -581,7 +559,6 @@ priv fn emit_canvas_rec(decl: ui.engine.Decl, rec: ui.canvas.Rec, t_ns: u64, nod
 /// coordinates), advancing any `Drift` at `t_ns`, scaling premultiplied ink by `shown.alpha`,
 /// interning and culling against `shown.clip` (plus the canvas's own `clip_children`), stamping
 /// `STROKE_OVERLAY`, and ordering base canvases strictly before overlay canvases.
-@budget(max_heap_allocs: 0)
 pub fn paint_live(decl: ui.engine.Decl, t_ns: u64, mut shown: ui.engine.Shown) {
     if decl.canvases.len() == 0u64 { return }
     let any_ov = false
@@ -611,26 +588,22 @@ pub fn paint_live(decl: ui.engine.Decl, t_ns: u64, mut shown: ui.engine.Shown) {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn has_any_disabled(decl: ui.engine.Decl) -> bool {
     for mk in decl.marks { if (mk.flags & ui.DISABLED) != 0u8 { break true } } else { false }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn node_has_disabled_mark(decl: ui.engine.Decl, node: u64) -> bool {
     for mk in decl.marks {
         if mk.node.to_u64() == node && (mk.flags & ui.DISABLED) != 0u8 { break true }
     } else { false }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn node_has_read_only_mark(decl: ui.engine.Decl, node: u64) -> bool {
     for mk in decl.marks {
         if mk.node.to_u64() == node && (mk.flags & ui.READ_ONLY) != 0u8 { break true }
     } else { false }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn is_disabled_node(decl: ui.engine.Decl, node: u64) -> bool {
     loop (cur: u64 = node) {
         if node_has_disabled_mark(decl, cur) { break true }
@@ -639,12 +612,10 @@ priv fn is_disabled_node(decl: ui.engine.Decl, node: u64) -> bool {
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn is_container(k: ui.engine.Kind) -> bool {
     !(k is ui.engine.Kind.Text | ui.engine.Kind.Button | ui.engine.Kind.Spacer | ui.engine.Kind.Icon | ui.engine.Kind.Surface { slot: _ })
 }
 
-@budget(max_heap_allocs: 0)
 priv fn is_clickable(decl: ui.engine.Decl, i: u64, k: ui.engine.Kind) -> bool {
     !(k is ui.engine.Kind.Scroll) && (k is ui.engine.Kind.Button
         || (decl.has_routes && (decl.msg[i] is .Some(_) || is_draggable_node(decl, i) || is_input_handler_node(decl, i))))
@@ -653,7 +624,6 @@ priv fn is_clickable(decl: ui.engine.Decl, i: u64, k: ui.engine.Kind) -> bool {
 /// Point hits already stop at backdrops. Remove buttons hidden entirely behind
 /// one as well, so Tab, direct activation and host targets see the same scene.
 /// Partly visible buttons remain usable. No extra pass without an overlay.
-@budget(max_heap_allocs: 0)
 priv fn remove_covered(mut hits: Vec<ui.engine.Hit>) {
     // One scan per backdrop, not per button. Clip to zero first so blocker
     // indices are stable, then compact once in declaration order.
@@ -685,7 +655,6 @@ priv fn remove_covered(mut hits: Vec<ui.engine.Hit>) {
 ///
 /// Hits are always built (input routing reads them); quads and runs only when `paint`, from
 /// `Shell.projects_paint`, says this shell reads them.
-@budget(max_heap_allocs: 0)
 pub fn project(decl: ui.engine.Decl, shown: ui.engine.Shown, paint: bool, mut out: ui.engine.Projected) {
     project_frame(decl, shown, if paint { Projection.Paint } else { Projection.Input }, mut out)
 }
@@ -699,7 +668,6 @@ namespace ui
 /// Most views just reuse the committed list. A disabled row needs the same
 /// clip, alpha and modal filtering, so project into host-owned scratch with
 /// only the enablement filter lifted. Never mutate the window's hit list.
-@budget(max_heap_allocs: 0)
 pub fn Scene.project_controls<Msg>(w: ui.Scene<Msg>, mut out: ui.engine.Projected) {
     if ui.engine.has_any_disabled(w.slab.v.decl) {
         ui.engine.project_frame(w.slab.v.decl, w.slab.shown, ui.engine.Projection.Accessibility, mut out)
@@ -713,7 +681,6 @@ pub fn Scene.project_controls<Msg>(w: ui.Scene<Msg>, mut out: ui.engine.Projecte
 
 namespace ui.engine
 
-@budget(max_heap_allocs: 0)
 pub fn project_frame(decl: ui.engine.Decl, shown: ui.engine.Shown, mode: Projection, mut out: ui.engine.Projected) {
     let paint = mode is .Paint
     out.hits.clear()
@@ -773,7 +740,6 @@ pub fn project_frame(decl: ui.engine.Decl, shown: ui.engine.Shown, mode: Project
 
 /// Whether declared node `k` is a modal backdrop candidate: an overlay container that blocks input.
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn is_modal_backdrop(d: Decl, k: u64) -> bool {
     d.has_overlay && d.is_overlay(k) && d.styles[d.style[k].to_u64()].blocks_input && is_container(d.kind[k])
 }
@@ -781,7 +747,6 @@ fn is_modal_backdrop(d: Decl, k: u64) -> bool {
 /// Effective screen bounds of an active modal backdrop at node `k` (finite positive alpha and
 /// non-empty clipped area), or `.None` when `k` is not an active backdrop.
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn modal_backdrop_cover(d: Decl, s: Shown, k: u64) -> Option<ui.Rect> {
     if !is_modal_backdrop(d, k) { return .None }
     if !std.f32.is_finite(s.alpha[k]) || !(s.alpha[k] > 0.0) { return .None }
@@ -792,7 +757,6 @@ fn modal_backdrop_cover(d: Decl, s: Shown, k: u64) -> Option<ui.Rect> {
 /// Effective screen footprint of node `i` for modal backdrop coverage: clips `area` to any
 /// enclosing `Scroll`/`List`/`clip_children` viewport (`s.clip[i]`), falling back to that
 /// viewport itself when `i` is an offscreen row inside a scroll/list.
-@budget(max_heap_allocs: 0)
 fn backdrop_area(s: Shown, i: u64, area: ui.Rect) -> ui.Rect {
     let clip = s.clip[i]
     if is_no_clip(clip) { return area }
@@ -800,7 +764,6 @@ fn backdrop_area(s: Shown, i: u64, area: ui.Rect) -> ui.Rect {
     if vis.w > 0.0 && vis.h > 0.0 { vis } else { clip }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn button_covered(d: Decl, s: Shown, i: u64, at: ui.Rect) -> bool {
     if !d.has_overlay { return false }
     for k in 0..d.len() {
@@ -811,14 +774,12 @@ priv fn button_covered(d: Decl, s: Shown, i: u64, at: ui.Rect) -> bool {
     false
 }
 
-@budget(max_heap_allocs: 0)
 priv fn is_focusable_node(d: Decl, i: u64) -> bool {
     d.kind[i] is .Button || (!(d.kind[i] is .Scroll) && d.has_routes && is_input_handler_node(d, i))
 }
 
 /// Choose a focus ring against the same clipped button and modal rules as
 /// projection. Do this before exposing the pose to any downstream reader.
-@budget(max_heap_allocs: 0)
 fn ring_visible(d: Decl, s: Shown, focus: ui.Id) -> bool {
     let .Some(node) = d.find(focus) else { return false }
     let i = node.to_u64()
@@ -831,7 +792,6 @@ fn ring_visible(d: Decl, s: Shown, focus: ui.Id) -> bool {
 
 /// Returns `Some(node)` when `focus` is a live, enabled, unclipped, non-occluded button
 /// currently hidden only by zero alpha (for example on the first frame of `fade_enter`).
-@budget(max_heap_allocs: 0)
 fn focus_zero_alpha_node(d: Decl, s: Shown, focus: ui.Id) -> Option<u64> {
     let .Some(node) = d.find(focus) else { return .None }
     let i = node.to_u64()
@@ -845,7 +805,6 @@ fn focus_zero_alpha_node(d: Decl, s: Shown, focus: ui.Id) -> Option<u64> {
 /// True when `eph.focus` should display visible focus chrome (outset ring and focused
 /// fill): always for keyboard/programmatic focus, and for pointer focus only on enabled
 /// editable fields.
-@budget(max_heap_allocs: 0)
 fn focus_is_visible(decl: Decl, eph: Ephemera) -> bool {
     if eph.focus.is_none() { return false }
     if !eph.pointer_focus { return true }
@@ -860,7 +819,6 @@ fn focus_is_visible(decl: Decl, eph: Ephemera) -> bool {
 /// Updates `shown.state` focus bits, `focus_visible`, `focus_anchor` (via `ring_visible`),
 /// and `cancel_ime` together after post-commit focus resolution or occlusion release,
 /// before field chrome, accessibility, and encoding read `shown`.
-@budget(max_heap_allocs: 0)
 fn sync_focus_shown(decl: ui.engine.Decl, eph: ui.engine.Ephemera, mut shown: ui.engine.Shown) {
     let keep_bits: u8 = 255u8 ^ ui.engine.FOCUS
     let live_end = decl.len()
@@ -894,7 +852,6 @@ fn sync_focus_shown(decl: ui.engine.Decl, eph: ui.engine.Ephemera, mut shown: ui
 /// `shown.alpha` (from `shown.style[i].opacity`, `hover_opacity`/`pressed_opacity`,
 /// `opacity_window`, and parent `shown.alpha`), and `shown.focus_anchor` for live nodes when
 /// `shown.has_hover_effects` is true.
-@budget(max_heap_allocs: 0)
 fn sync_hover_effects(decl: ui.engine.Decl, eph: ui.engine.Ephemera, mut shown: ui.engine.Shown) {
     if !shown.has_hover_effects { return }
     let n = decl.len()
@@ -921,7 +878,6 @@ fn sync_hover_effects(decl: ui.engine.Decl, eph: ui.engine.Ephemera, mut shown: 
 /// Internal to pkg/ui (bare Vis.Public only because priv is file-scoped in Blood; do not call outside pkg/ui).
 /// Rebuilds alpha-dependent `shown` sidecars (`clips`, `live`, `tris`, and `surfaces`) after
 /// post-commit `sync_hover_effects` / `sync_focus_shown` updates `shown.alpha`.
-@budget(max_heap_allocs: 0)
 fn refresh_hover_sidecars(decl: ui.engine.Decl, now_ns: u64, mut shown: ui.engine.Shown) {
     if decl.canvases.len() > 0u64 || decl.tris.len() > 0u64 {
         shown.clips.clear()

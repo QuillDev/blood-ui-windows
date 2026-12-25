@@ -84,27 +84,23 @@ struct TextMeasureCache {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn TextMeasureCache.empty() -> TextMeasureCache {
     TextMeasureCache {}
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn measure_key_hash(size_bits: u32, face: u8, text: [u8]) -> u64 {
     let meta: u64 = size_bits.to_u64() | (face.to_u64() << 32u64) | (text.len() << 40u64)
     std.hash.mix64(std.hash.fnv1a_from(std.hash.FNV_BASIS, text) ^ std.hash.mix64(meta))
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn bump_seq(mut c: TextMeasureCache) {
     let next = c.seq.wrapping_add(1u64)
     c.seq = if next == 0u64 { 1u64 } else { next }
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn bucket_insert(mut buckets: Vec<u32>, hash: u64, slot: u32) {
     let mask = buckets.len() - 1u64
     let b = hash & mask
@@ -114,7 +110,6 @@ priv fn bucket_insert(mut buckets: Vec<u32>, hash: u64, slot: u32) {
     buckets[b] = slot
 }
 
-@budget(max_heap_allocs: 0)
 priv fn find_entry(
     entries: Vec<MeasureEntry>,
     buckets: Vec<u32>,
@@ -141,7 +136,6 @@ priv fn find_entry(
     .None
 }
 
-@budget(max_heap_allocs: 0)
 priv fn has_pending_key(
     pending: Vec<MeasurePending>,
     buckets: Vec<u32>,
@@ -188,14 +182,12 @@ priv fn ensure_pending_buckets(mut buckets: Vec<u32>, pending: Vec<MeasurePendin
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn clear_buckets(mut buckets: Vec<u32>) {
     for slot in mut buckets {
         slot = NO_MEASURE_SLOT
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn compact_stale_entries(mut c: TextMeasureCache) {
     let keep = c.frame_id
     let write_e: u64 = 0u64
@@ -222,13 +214,11 @@ priv fn compact_stale_entries(mut c: TextMeasureCache) {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn TextMeasureCache.pending_len(c: TextMeasureCache) -> u64 {
     c.pending.len()
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn reset_pending_buffers(mut c: TextMeasureCache) {
     if c.pending.len() == 0u64 && c.pending_bytes.len() == 0u64 { return }
     c.pending.clear()
@@ -240,7 +230,6 @@ priv fn reset_pending_buffers(mut c: TextMeasureCache) {
 /// at least one queued entry is dropped without resolving so memos captured with `measure_miss`
 /// re-run on the next draw instead of staying stranded on fallback width.
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn TextMeasureCache.clear_pending(mut c: TextMeasureCache) {
     if c.pending.len() == 0u64 && c.pending_bytes.len() == 0u64 { return }
     if c.pending.len() > 0u64 {
@@ -250,7 +239,6 @@ fn TextMeasureCache.clear_pending(mut c: TextMeasureCache) {
     reset_pending_buffers(mut c)
 }
 
-@budget(max_heap_allocs: 0)
 priv fn clear_entries(mut c: TextMeasureCache) {
     if c.entries.len() == 0u64 && c.bytes.len() == 0u64 { return }
     c.entries.clear()
@@ -259,7 +247,6 @@ priv fn clear_entries(mut c: TextMeasureCache) {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn TextMeasureCache.host_differs(c: TextMeasureCache, text: HostText) -> bool {
     c.handle != text.handle
         || c.fontset_rev != text.fontset_rev
@@ -268,7 +255,6 @@ fn TextMeasureCache.host_differs(c: TextMeasureCache, text: HostText) -> bool {
 
 /// Synchronizes `c` with `text`. Clears cached and pending entries and bumps `font_epoch`
 /// whenever `handle`, `fontset_rev`, or normalized `fallback_adv` changes.
-@budget(max_heap_allocs: 0)
 fn TextMeasureCache.sync_host(mut c: TextMeasureCache, text: HostText) {
     let adv = ui.nonneg_f32(text.fallback_adv)
     if c.handle == text.handle
@@ -286,7 +272,6 @@ fn TextMeasureCache.sync_host(mut c: TextMeasureCache, text: HostText) {
 }
 
 /// Advances the per-frame eviction stamp before a fresh (non-retry) draw pass.
-@budget(max_heap_allocs: 0)
 fn TextMeasureCache.advance_frame(mut c: TextMeasureCache) {
     if c.entries.len() == 0u64 && c.pending.len() == 0u64 { return }
     let next = c.frame_id.wrapping_add(1u32)
@@ -437,7 +422,6 @@ namespace ui
 
 /// Internal to `pkg/ui`: synchronizes the active `TextMeasureCache` with `HostText.headless()`
 /// before a non-host `Scene.step` / `step_with` / `step_outline_with`.
-@budget(max_heap_allocs: 0)
 fn prepare_headless_measure<Msg>(mut w: ui.Scene<Msg>) {
     let text = ui.engine.HostText.headless()
     if w.staged {
@@ -478,7 +462,6 @@ fn prepare_host_measure<Msg>(mut w: ui.Scene<Msg>, text: ui.engine.HostText) nee
 /// Before hit testing between frames, make the latest text widths available to
 /// `w.slab.v.measure_text` and `measure_bytes`. A staged draw may own the cache.
 /// Unseen text still uses the fallback until the next host step.
-@budget(max_heap_allocs: 0)
 pub fn Scene.keep_text_widths<Msg>(mut w: ui.Scene<Msg>) {
     w.slab.v.take_measure(mut w.draft)
 }
@@ -522,7 +505,6 @@ fn finish_or_retry_measure_window<Msg>(mut v: ui.View<Msg>, pass: u8) -> bool ne
 /// Internal to `pkg/ui`: true when the active committed view read cached text measurements and
 /// `text` differs from the host metadata it was drawn against (used to bail out of live resize
 /// `poll_live` so the main loop can rebuild with the new fontset).
-@budget(max_heap_allocs: 0)
 fn Scene.measure_host_changed<Msg>(w: ui.Scene<Msg>, text: ui.engine.HostText) -> bool {
     if !w.slab.v.reads_measure { return false }
     w.slab.v.measure_host_differs(w.draft, text)

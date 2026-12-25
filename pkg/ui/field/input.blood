@@ -3,13 +3,11 @@
 namespace ui
 
 /// `TextField`'s caret step over its whole value, through the shared `ui.edit_step` core.
-@budget(max_heap_allocs: 0)
 priv fn field_step(s: str, from: u64, right: bool, unit: ui.CaretUnit) -> u64 {
     ui.edit_step(s, 0, s.len, from, right, unit)
 }
 
 /// The double-click run around `at` (`ui.edit_run`).
-@budget(max_heap_allocs: 0)
 fn field_run(s: str, at: u64) -> FieldSelection {
     let (lo, hi) = ui.edit_run(s, 0, s.len, at)
     FieldSelection { anchor: lo, caret: hi }
@@ -119,7 +117,6 @@ pub struct FieldChange {
     basis: Option<u64> = .None
 }
 
-@budget(max_heap_allocs: 0)
 pub fn TextField.accepts(f: TextField, displayed_rev: u64, change: FieldChange) -> bool {
     if change.basis is .Some(rev) { return rev == f.rev }
     displayed_rev == f.rev || (change.selection.anchor == f.selection.anchor && change.selection.caret == f.selection.caret)

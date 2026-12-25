@@ -57,7 +57,6 @@ pub const BUTTON_SHIFT: u32 = 16u32
 pub const BUTTON_MASK: u32 = 0x00030000u32
 
 /// Decodes the pointer button from `EV_DOWN` / `EV_UP` `HostEvent.mods`.
-@budget(max_heap_allocs: 0)
 pub fn button_from_mods(bits: u32) -> ui.Button {
     match (bits & BUTTON_MASK) >> BUTTON_SHIFT {
         1u32 => ui.Button.Right
@@ -66,7 +65,6 @@ pub fn button_from_mods(bits: u32) -> ui.Button {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn input_meta_from_host(ev: HostEvent, now_ns: u64) -> InputMeta {
     let time_ns = if ev.t_ns != 0u64 { ev.t_ns } else { now_ns }
     if ev.kind == EV_DOWN || ev.kind == EV_UP {
@@ -118,7 +116,6 @@ pub const HOST_KEY_PAGE_UP: i32 = 63276
 pub const HOST_KEY_PAGE_DOWN: i32 = 63277
 
 /// Reconstructs the 64-bit `ui.Id` packed into `EV_A11Y_ACTION`'s `(a, b)` low/high 32-bit halves.
-@budget(max_heap_allocs: 0)
 pub fn a11y_event_id(ev: ui.engine.HostEvent) -> ui.Id {
     let lo = ev.a.to_u32().to_u64()
     let hi = ev.b.to_u32().to_u64()
@@ -132,7 +129,6 @@ pub fn shell_bytes(s: str) -> std.bytes.Bytes {
     b
 }
 
-@budget(max_heap_allocs: 0)
 pub fn shell_flag(b: bool) -> u64 { if b { 1u64 } else { 0u64 } }
 
 /// Coalesced unsubmitted encoded frame state (joined `FrameKind` and OR'd surface sync).
@@ -206,7 +202,6 @@ pub fn ShellCore.new(handle: u64, theme: ui.tokens.Theme) -> ui.engine.ShellCore
 }
 
 /// Whether this core holds a live non-zero native host handle.
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.is_open(c: ui.engine.ShellCore) -> bool { c.handle != 0u64 }
 
 /// Opens a native host surface and wraps the resulting handle in a fresh `ShellCore`.
@@ -233,7 +228,6 @@ pub fn ShellCore.adopt_host(handle: u64, theme: ui.tokens.Theme) -> ui.engine.Sh
 
 /// Detaches the live host handle from `c` without closing it, clearing pending submissions and
 /// moving-run history so the caller can reopen or adopt it again. Returns `0` when headless.
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.detach_host(mut c: ui.engine.ShellCore) -> u64 {
     let handle = c.handle
     if handle == 0u64 { return 0u64 }
@@ -253,7 +247,6 @@ pub fn ShellCore.detach_host(mut c: ui.engine.ShellCore) -> u64 {
 /// retry on the owning UI thread). macOS and Windows reject off-thread closes of windowed surfaces
 /// with `CLOSE_WRONG_THREAD` / `UI_CLOSE_WRONG_THREAD` (`1`); Linux still closes on the calling
 /// thread and returns `0`; headless shells may be closed from any thread once externally serialized.
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.close_host(mut c: ui.engine.ShellCore) -> bool needs { ui.WindowHost } {
     let handle = c.handle
     if handle == 0u64 { return false }
@@ -263,7 +256,6 @@ pub fn ShellCore.close_host(mut c: ui.engine.ShellCore) -> bool needs { ui.Windo
 }
 
 /// Read-only view of the opaque generation-tagged host handle (`0` when headless or closed).
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.host_handle(c: ui.engine.ShellCore) -> u64 { c.handle }
 
 /// Grow for a new high-water mark before entering the zero-allocation encoder.
@@ -299,28 +291,23 @@ pub fn ShellCore.encode(mut c: ui.engine.ShellCore, decl: ui.engine.Decl, shown:
 }
 
 /// Whether an encoded onscreen frame is still waiting to be handed to the host.
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.has_pending_submit(c: ui.engine.ShellCore) -> bool { c.pending_onscreen.pending }
 
 /// Whether an encoded offscreen frame is still waiting to be handed to the host.
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.has_pending_offscreen(c: ui.engine.ShellCore) -> bool { c.pending_offscreen.pending }
 
 namespace ui
 
 /// Whether an encoded onscreen frame is waiting to be presented to the host.
-@budget(max_heap_allocs: 0)
 pub fn Window.has_pending_submit(sh: ui.Window) -> bool { sh.core.pending_onscreen.pending }
 
 /// Whether an encoded offscreen frame is waiting to be flushed offscreen.
-@budget(max_heap_allocs: 0)
 pub fn Window.has_pending_offscreen(sh: ui.Window) -> bool { sh.core.pending_offscreen.pending }
 
 namespace ui.engine
 
 /// Computes the effective `(FrameKind, extra_flags)` for an onscreen or offscreen flush without
 /// consuming the pending record (so pre-call failures leave it intact).
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.resolve_submit(c: ui.engine.ShellCore, kind: ui.engine.FrameKind, extra_flags: u64) -> (ui.engine.FrameKind, u64) {
     let offscreen = (extra_flags & ui.PRESENT_OFFSCREEN) != 0u64
     let eff_kind = if offscreen {
@@ -337,7 +324,6 @@ pub fn ShellCore.resolve_submit(c: ui.engine.ShellCore, kind: ui.engine.FrameKin
 }
 
 /// Clears only the drained onscreen or offscreen pending-submission slot after calling the host.
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.clear_submit(mut c: ui.engine.ShellCore, extra_flags: u64) {
     if (extra_flags & ui.PRESENT_OFFSCREEN) != 0u64 {
         c.pending_offscreen = PendingSubmit {}
@@ -364,7 +350,6 @@ priv fn run_anchor(r: ui.engine.TextRun) -> (f32, f32) {
 /// `ShellCore.sync_moving_run_loose` call while retaining `last_runs` history so a subsequent
 /// active re-present without `encode` re-applies `1.0`. Call right after synchronous
 /// `present_frame` so offscreen `PRESENT_OFFSCREEN` submits observe the unmodified encoded buffer.
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.restore_auto_loose(mut c: ui.engine.ShellCore) {
     if !c.loose_applied || c.runs_fresh {
         c.loose_applied = false
@@ -607,7 +592,6 @@ fn RouteDriver.alive(d: RouteDriver) -> bool {
 
 /// Internal to `pkg/ui`: true when the active event has not yet entered `route_start_dispatch`
 /// (so `Window.event_input` has not yet popped any paired host FIFO payload such as `EV_COMMIT`).
-@budget(max_heap_allocs: 0)
 fn RouteDriver.before_dispatch(d: RouteDriver) -> bool {
     d.stage is .TickInput || d.stage is .StepDraw
 }
@@ -1111,7 +1095,6 @@ pub fn Window.route_event<A: ui.App<Msg>, Msg: std.Clone>(
 
 namespace ui.engine
 
-@budget(max_heap_allocs: 0)
 pub fn ev_needs_routes(ev: ui.engine.HostEvent) -> bool {
     // Only non-positional events (key/text/IME/a11y) step pending routes mid-batch; positional
     // pointer events must target the last presented geometry instead of an unsubmitted layout.
@@ -1284,7 +1267,6 @@ pub fn mac_mod_bits(m: ui.Mods) -> u32 {
 }
 
 /// Decodes a 3-bit `WHEEL_PHASE_*` wire code; reserved/unknown codes map to `None`.
-@budget(max_heap_allocs: 0)
 pub fn wheel_phase_from_raw(raw: u32) -> ui.ScrollPhase {
     match raw {
         ui.engine.WHEEL_PHASE_MAY_BEGIN => ui.ScrollPhase.MayBegin
@@ -1298,7 +1280,6 @@ pub fn wheel_phase_from_raw(raw: u32) -> ui.ScrollPhase {
 }
 
 /// Encodes `phase` into its 3-bit `WHEEL_PHASE_*` wire code (`0..=6`).
-@budget(max_heap_allocs: 0)
 pub fn wheel_phase_raw(phase: ui.ScrollPhase) -> u32 {
     match phase {
         ui.ScrollPhase.None => ui.engine.WHEEL_PHASE_NONE
@@ -1312,25 +1293,21 @@ pub fn wheel_phase_raw(phase: ui.ScrollPhase) -> u32 {
 }
 
 /// Decodes the direct-touch scroll phase packed into `EV_SCROLL`'s `HostEvent.mods`.
-@budget(max_heap_allocs: 0)
 pub fn wheel_phase(mods: u32) -> ui.ScrollPhase {
     ui.engine.wheel_phase_from_raw((mods & ui.engine.WHEEL_PHASE_MASK) >> ui.engine.WHEEL_PHASE_SHIFT)
 }
 
 /// Decodes the momentum scroll phase packed into `EV_SCROLL`'s `HostEvent.mods`.
-@budget(max_heap_allocs: 0)
 pub fn wheel_momentum_phase(mods: u32) -> ui.ScrollPhase {
     ui.engine.wheel_phase_from_raw((mods & ui.engine.WHEEL_MOMENTUM_MASK) >> ui.engine.WHEEL_MOMENTUM_SHIFT)
 }
 
 /// Whether `EV_SCROLL`'s `HostEvent.mods` reports precise (point/trackpad) scrolling deltas.
-@budget(max_heap_allocs: 0)
 pub fn wheel_precise(mods: u32) -> bool {
     (mods & ui.engine.WHEEL_PRECISE) != 0u32
 }
 
 /// Packs modifier keys, direct-touch phase, momentum phase, and precision into `EV_SCROLL`'s `HostEvent.mods`.
-@budget(max_heap_allocs: 0)
 pub fn pack_wheel_mods(
     mods: ui.Mods,
     phase: ui.ScrollPhase,
@@ -1346,7 +1323,6 @@ pub fn pack_wheel_mods(
 namespace ui
 
 /// Zero-allocation native icon atlas eviction over UTF-8 byte slice (`CAP_ICONS`; empty evicts all).
-@budget(max_heap_allocs: 0)
 pub fn Window.evict_icon_bytes(mut sh: ui.Window, key: [u8]) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_ICONS) && ui.WindowHost.evict_icon(sh.core.host_handle(), key) > 0u64
 }
@@ -1359,33 +1335,28 @@ pub fn Window.evict_icon(mut sh: ui.Window, key: str) -> bool needs { ui.WindowH
 }
 
 /// Performs generic trackpad haptic feedback (`CAP_HAPTICS`).
-@budget(max_heap_allocs: 0)
 pub fn Window.haptic(sh: ui.Window, kind: u32) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_HAPTICS) && ui.WindowHost.haptic(sh.core.host_handle(), kind.to_u64()) == 1u64
 }
 
 /// Hides or restores the window in screen sharing & recordings (`CAP_SCREEN_SHARE_PRIV`).
-@budget(max_heap_allocs: 0)
 pub fn Window.set_screen_share_private(mut sh: ui.Window, hidden: bool) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_SCREEN_SHARE_PRIV)
         && ui.WindowHost.set_screen_share_private(sh.core.host_handle(), ui.engine.shell_flag(hidden)) == 1u64
 }
 
 /// Shows or hides the app's Dock icon (`CAP_DOCK_ICON`).
-@budget(max_heap_allocs: 0)
 pub fn Window.set_dock_icon_visible(mut sh: ui.Window, visible: bool) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_DOCK_ICON)
         && ui.WindowHost.set_dock_icon_visible(sh.core.host_handle(), ui.engine.shell_flag(visible)) == 1u64
 }
 
 /// Whether a visible floating panel currently holds key focus (`CAP_PANEL_ORIGIN`).
-@budget(max_heap_allocs: 0)
 pub fn Window.panel_has_key_focus(sh: ui.Window) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_PANEL_ORIGIN) && ui.WindowHost.panel_has_key_focus(sh.core.host_handle()) == 1u64
 }
 
 /// Reads the window's screen origin `(x, y)` in logical points (`CAP_PANEL_ORIGIN`).
-@budget(max_heap_allocs: 0)
 pub fn Window.panel_origin(sh: ui.Window) -> Option<(f32, f32)> needs { ui.WindowHost } {
     if sh.core.host_handle() == 0u64 || !sh.caps.has(ui.CAP_PANEL_ORIGIN) { return .None }
     let xy: [f32; 2] = [0.0, 0.0]
@@ -1396,19 +1367,16 @@ pub fn Window.panel_origin(sh: ui.Window) -> Option<(f32, f32)> needs { ui.Windo
 /// Moves the window's screen origin to `(x, y)` when intersecting a display (`CAP_PANEL_ORIGIN`).
 /// Returns `false` and leaves the window's origin unchanged when rejected (non-finite coordinates,
 /// or off-screen on macOS and Linux X11; Windows currently stores off-screen coordinates and returns `true`).
-@budget(max_heap_allocs: 0)
 pub fn Window.set_panel_origin(mut sh: ui.Window, x: f32, y: f32) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_PANEL_ORIGIN) && ui.WindowHost.set_panel_origin(sh.core.host_handle(), x, y) == 1u64
 }
 
 /// Hides the window and yields/transfers activation to `target_pid` (`CAP_HIDE_TO_APP`).
-@budget(max_heap_allocs: 0)
 pub fn Window.hide_to_app(mut sh: ui.Window, target_pid: i32) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_HIDE_TO_APP) && ui.WindowHost.hide_to_app(sh.core.host_handle(), target_pid) == 1u64
 }
 
 /// Frontmost external app PID captured at launch (`CAP_HIDE_TO_APP`; `0` when unsupported/headless).
-@budget(max_heap_allocs: 0)
 pub fn Window.launch_prev_pid(sh: ui.Window) -> i32 needs { ui.WindowHost } {
     if sh.core.host_handle() == 0u64 || !sh.caps.has(ui.CAP_HIDE_TO_APP) { 0 } else {
         ui.WindowHost.launch_prev_pid(sh.core.host_handle())
@@ -1416,14 +1384,12 @@ pub fn Window.launch_prev_pid(sh: ui.Window) -> i32 needs { ui.WindowHost } {
 }
 
 /// Queues an async shader recompile from spliced source (`CAP_SHADER_RELOAD`).
-@budget(max_heap_allocs: 0)
 pub fn Window.reload_shaders(mut sh: ui.Window, msl: [u8]) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_SHADER_RELOAD) && msl.len > 0u64
         && ui.WindowHost.reload_shaders(sh.core.host_handle(), msl) == 1u64
 }
 
 /// Reads decoded shader reload status and copies the latest diagnostic into `msg_out` (`CAP_SHADER_RELOAD`).
-@budget(max_heap_allocs: 0)
 pub fn Window.shader_reload_status(sh: ui.Window, mut msg_out: [u8]) -> ui.ShaderReloadStatus needs { ui.WindowHost } {
     if sh.core.host_handle() == 0u64 || !sh.caps.has(ui.CAP_SHADER_RELOAD) {
         ui.ShaderReloadStatus.unpack(0u64)

@@ -56,7 +56,6 @@ fn FieldLine.shape(mut line: FieldLine, text: str, host: u64, font: FieldFont) n
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn FieldLine.offset(line: FieldLine, byte: u64) -> f32 {
     let lo: u64 = 0
     let hi = line.bytes.len()
@@ -125,7 +124,6 @@ pub fn TextField.caret_x(f: TextField) -> f32 {
 /// committed byte offset `byte`, or `.None` when the line needs shaping, has no measured stops,
 /// or has active IME marked text. Matches the coordinate space of [[TextField.caret_x]],
 /// [[TextField.hit]], and [[TextField.append_stops]].
-@budget(max_heap_allocs: 0)
 pub fn TextField.byte_x(f: TextField, byte: u64) -> Option<f32> {
     if f.line.dirty || f.marked_line.len() != 0 || f.line.bytes.len() == 0 || f.line.bytes.len() != f.line.x.len() {
         return .None

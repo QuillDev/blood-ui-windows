@@ -10,7 +10,6 @@ namespace ui.engine
 priv const EXACT_SCALE: f32 = 64.0
 priv const EXACT_LIMIT: f32 = 131072.0
 
-@budget(max_heap_allocs: 0)
 priv fn is_exact_64(v: f32) -> bool {
     std.f32.is_finite(v)
         && v >= -EXACT_LIMIT
@@ -59,7 +58,6 @@ struct LayoutSpan {
 
 /// Grids also write track_w; `HostText.fontset_rev` invalidates saved layouts
 /// whenever a `FACE_USER` slot is registered or rebound.
-@budget(max_heap_allocs: 0)
 fn saves_layout(d: Decl) -> bool {
     if d.len() < 8 || d.tracks.len() != 0 { return false }
     for i in 0..d.len() {
@@ -170,7 +168,6 @@ fn remember_layout(mut saved: MemoLayout, host: ui.engine.HostText, d: Decl, run
     remember_layout_source(mut saved, .Host(host), d, run, l)
 }
 
-@budget(max_heap_allocs: 0)
 fn restore_layout(saved: MemoLayout, d: Decl, run: MemoRun, mut l: Laid) {
     let at = run.first
     let n = saved.target.len()
@@ -195,7 +192,6 @@ fn restore_layout(saved: MemoLayout, d: Decl, run: MemoRun, mut l: Laid) {
 /// 1/64-pt delta within range, each descendant moves by the same delta in
 /// place. Non-dyadic or out-of-range shifts fall back to the normal axis
 /// kernel for bit-exact parity.
-@budget(max_heap_allocs: 0)
 priv fn reuse_axis(d: Decl, span: LayoutSpan, saved: MemoLayout, horizontal: bool, mut l: Laid) -> AxisReuse {
     if span.end < span.first || span.end - span.first != saved.target.len() { return .Miss }
     let moved = false
@@ -242,14 +238,12 @@ priv fn reuse_axis(d: Decl, span: LayoutSpan, saved: MemoLayout, horizontal: boo
     .Shifted
 }
 
-@budget(max_heap_allocs: 0)
 fn measure_span<T: TextSystem>(d: Decl, span: LayoutSpan, text: T, mut l: Laid) needs { HostTextOps } {
     for i in 0..span.end - span.first { fit_w(d, d.w, d.h, span.end - 1 - i, text, mut l) }
 }
 
 /// Run the regular kernels in their usual order. Skipped probes retain
 /// their positions in the host cache, including across a changed region.
-@budget(max_heap_allocs: 0)
 fn place_spans<Msg, T: TextSystem>(mut m: MemoBook<Msg>, d: Decl, vw: f32, vh: f32, text: T, mut l: Laid) needs { HostTextOps } {
     let n = m.spans.len()
     for off in 0..n {

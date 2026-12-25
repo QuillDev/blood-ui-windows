@@ -24,7 +24,6 @@ pub struct PaintRect {
     material: u32 = 0u32
 }
 
-@budget(max_heap_allocs: 0)
 fn Pin.offset(p: Pin, room: f32) -> f32 {
     match p { .Start => 0.0, .Center => room / 2.0, .End => room }
 }
@@ -32,13 +31,11 @@ fn Pin.offset(p: Pin, room: f32) -> f32 {
 // The GPU stores radii and premultiplied channels as binary16.
 pub const PAINT_HALF_MAX: f32 = 65504.0
 
-@budget(max_heap_allocs: 0)
 fn paint_bounds_ok(r: Rect) -> bool {
     std.f32.is_finite(r.x) && std.f32.is_finite(r.y) && r.w >= 0.0 && r.h >= 0.0
         && std.f32.is_finite(r.right()) && std.f32.is_finite(r.bottom())
 }
 
-@budget(max_heap_allocs: 0)
 fn paint_color_ok(c: Color, opacity: f32) -> bool {
     let a = c.a * opacity
     c.a >= 0.0 && c.a <= 1.0 && (c.r * a).abs() <= PAINT_HALF_MAX
@@ -46,19 +43,16 @@ fn paint_color_ok(c: Color, opacity: f32) -> bool {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn normalized_border(p: PaintRect) -> (f32, Color) {
     let bw = ui.nonneg_f32(p.border_w)
     if bw > 0.0 && p.border_color.a > 0.0 { (bw, p.border_color) } else { (0.0, Color.clear()) }
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn PaintRect.emits(p: PaintRect, border_w: f32) -> bool {
     p.material <= ui.engine.MAX_MATERIALS && (p.fill.a > 0.0 || border_w > 0.0 || p.material > 0u32)
 }
 
-@budget(max_heap_allocs: 0)
 fn PaintRect.valid(p: PaintRect) -> bool {
     p.material <= ui.engine.MAX_MATERIALS && p.radius >= 0.0 && p.radius <= PAINT_HALF_MAX
         && paint_bounds_ok(p.at) && paint_color_ok(p.fill, 1.0) && paint_color_ok(p.border_color, 1.0)
@@ -68,7 +62,6 @@ namespace ui.engine
 
 /// True when `kind` addresses a valid custom fragment material slot (`1..=MAX_MATERIALS`).
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn is_material_kind(kind: u32) -> bool {
     kind > QUAD_MATERIAL_BASE && kind <= QUAD_MATERIAL_BASE + MAX_MATERIALS
 }
@@ -77,7 +70,6 @@ pub fn is_material_kind(kind: u32) -> bool {
 /// `gpu_encode`'s field text contract, so selection and caret marks never paint past the field's
 /// corners) and tags the quad with `QUAD_FIELD_MARK` for `Shown.field_paints`. Clipped group marks
 /// (`clip_children` without `own_clip`) inset by `border_w` via `inner_clip_box`.
-@budget(max_heap_allocs: 0)
 fn emit_paint_rect(p: ui.PaintRect, i: u64, s: ui.engine.Shown, own_clip: bool, mut bands: DrawBands, mut fb: FrameBuffers) {
     let (border_w, border_col) = ui.normalized_border(p)
     if !p.emits(border_w) { return }

@@ -21,7 +21,9 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
     if at == 0 { return 0 }
     let h = Host { at: at }
     let overlay = kind & 0x7f == 2
-    let headless = flag(kind, 0x100)
+    let o = options(command_line())
+    let scripted = o.picture != "" && !flag(kind, 0x100)
+    let headless = scripted || o.daemon || flag(kind, 0x100)
     let wake = Win.new_event(0, 0, 0, 0)
     let arrow = Win.load_cursor(0, 32_512)
     h.edit { mut s =>
@@ -39,10 +41,12 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
         s.h = if tall == 0 { 600 } else { std.num.min(tall, BIGGEST.to_u64()).to_u32() }
         s.scale = if headless && !flag(kind, 0x2000) { 2.0 } else { 1.0 }
         s.ui_scale = 1.0
+        s.frame_limit = o.frames
+        s.script_len = if o.frames == 0 { 240 } else { std.num.max(o.frames, 16) }
         s.cursor = arrow
     }
     if headless {
-        h.inbox { mut q => q.custom = true }
+        h.inbox { mut q => q.custom = !scripted }
         h.leave()
         return at
     }

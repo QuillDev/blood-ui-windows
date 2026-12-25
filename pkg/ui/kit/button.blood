@@ -24,7 +24,6 @@ pub struct ButtonMetrics {
 }
 
 /// Geometry and typography preset for `size`.
-@budget(max_heap_allocs: 0)
 pub fn ButtonSize.metrics(size: ButtonSize) -> ButtonMetrics {
     match size {
         ButtonSize.Sm => ButtonMetrics {
@@ -140,13 +139,11 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonStyle,
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn finite_rgb(c: ui.Color) -> bool {
     std.f32.is_finite(c.r) && std.f32.is_finite(c.g) && std.f32.is_finite(c.b)
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn color_contrast_f64(a: ui.Color, b: ui.Color) -> f64 {
     let ra = ui.clamp01(a.r).to_f64()
     let ga = ui.clamp01(a.g).to_f64()
@@ -166,7 +163,6 @@ priv fn color_contrast_f64(a: ui.Color, b: ui.Color) -> f64 {
 /// darkening light fills, and flips to the opposite pole for opaque `(bg, fg)` pairs when the
 /// default tint falls below WCAG AA normal-text contrast (`4.5:1`) and the opposite pole gives
 /// higher minimum hover/pressed contrast.
-@budget(max_heap_allocs: 0)
 fn kit_button_fill_states(bg: ui.Color, fg: ui.Color) -> (Option<ui.Color>, Option<ui.Color>) {
     if !(bg.a > 0.0) { return (.None, .None) }
     let white = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }

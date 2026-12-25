@@ -1,0 +1,17 @@
+namespace host
+
+test "the overlay draws last, and bands draw low to high in the order given" {
+    // The tens are the band and 100 marks the overlay.
+    let s = arrange<u32>([120u32, 21, 11, 112, 22, 1], 100) { v => (v % 100) / 10 | (if v >= 100 { OVERLAY } else { 0 }) }
+    assert s.items == [1u32, 11, 21, 22, 112, 120]
+}
+test "a full list keeps the base layer and drops the rest" {
+    let s = arrange<u32>([101u32, 1, 102, 2, 3], 4) { v => if v >= 100 { OVERLAY } else { 0 } }
+    assert s.items == [1u32, 2, 3, 101]
+}
+test "naming a clip that does not exist hides the thing" {
+    assert placed(32 | (2 << 16), 2) == DROPPED
+    assert placed(32 | (1 << 16), 2) == 0
+    assert placed_by(DROPPED, 4, 0) == OVERLAY
+    assert placed_by(3, 0, 3) == DROPPED
+}

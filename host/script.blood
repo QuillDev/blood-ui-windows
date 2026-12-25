@@ -1,0 +1,70 @@
+/// The command line options every `ui` program takes, for testing without a screen.
+/// `--headless-render FILE` plays a short script and saves the last frame. `--frames N` stops after N frames.
+namespace host
+
+fn words(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word: Vec<u8> = []
+    let quoted = false
+    let any = false
+    for b in std.bytes.of_str(line).view_of() {
+        if b == 0x22 { quoted = !quoted; any = true }
+        else if (b == 0x20 || b == 9) && !quoted {
+            if any { out.push(std.text.from_utf8_lossy(word)) }
+            word.clear()
+            any = false
+        } else { word.push(b); any = true }
+    }
+    if any { out.push(std.text.from_utf8_lossy(word)) }
+    out
+}
+
+struct Options { picture: str, daemon: bool, frames: u64 }
+
+fn options(line: str) -> Options {
+    let o = Options { picture: "", daemon: false, frames: 0 }
+    let w = words(line)
+    for i in 1..w.len() {
+        if w[i] == "--headless-daemon" { o.daemon = true }
+        if i + 1 < w.len() && w[i] == "--headless-render" { o.picture = w[i + 1].clone() }
+        if i + 1 < w.len() && w[i] == "--frames" { o.frames = std.num.min(w[i + 1].parse_u64() ?? 0, 100_000) }
+    }
+    o
+}
+
+fn command_line() -> str needs { std.Unsafe, Win } {
+    let units: Vec<u16> = []
+    let p = std.ffi.Ptr.from_raw<u16>(Win.command_line())
+    while p.read_at(units.len()) != 0 { units.push(p.read_at(units.len())) }
+    std.sys.utf16_slice_to_utf8(units) ?? ""
+}
+
+/// The next step of the script: a move, some keys, then time passing.
+fn Host.script(h: Host) -> ui.engine.HostEvent needs { std.Unsafe } {
+    let s = h.read()
+    let n = s.script_step
+    h.edit { mut s => s.script_step += 1 }
+    let at = 1_000_000_000 + n * FRAME
+    match n {
+        0 => event(MOVE, 0, (s.w * 8).to_i32(), (s.h * 8).to_i32(), at)
+        1 => event(KEY, 0, 9, 0, at)
+        2 => event(KEY, 0, 32, 0, at)
+        3 => event(KEY, 0, 0xf703, 0, at)
+        4 => event(KEY, 0, 0xf701, 0, at)
+        5 => event(TEXT, 0, 0, 0x61, at)
+        6 => event(KEY, CMD | CTRL, 0x66, 0, at)
+        _ => event(if n < s.script_len { TICK } else { QUIT }, 0, 0, 0, at)
+    }
+}
+
+/// Ends the program after the frames asked for.
+fn Host.count_frame(h: Host, flags: u64) needs { std.Unsafe, Win } {
+    let s = h.read()
+    if s.headless || s.frame_limit == 0 || flags & 8 != 0 { return }
+    h.edit { mut s => s.frames_shown += 1 }
+    if s.frames_shown + 1 >= s.frame_limit && !s.quit_sent {
+        h.edit { mut s => s.quit_sent = true }
+        let _ = h.push(QUIT)
+        h.wake(true)
+    }
+}

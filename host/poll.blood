@@ -38,6 +38,7 @@ fn pump() needs { Win } {
 fn Host.poll(h: Host, wait: u64, mut out: [ui.engine.HostEvent]) -> u64 needs { std.Unsafe, Win } {
     if out.len() == 0 { return 0 }
     let limit = std.num.min(wait, 2000)
+    if h.read().headless && !h.inbox({ mut q => q.custom }) { out[0] = h.script(); return 1 }
     if !h.read().headless { pump() }
     if h.read().closing { return 0 }
     let s = h.read()

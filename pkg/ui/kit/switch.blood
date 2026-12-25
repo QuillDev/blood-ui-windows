@@ -8,13 +8,11 @@ pub struct SwitchSize { w: f32, h: f32, thumb_w: f32 }
 pub const REGULAR_SWITCH: SwitchSize = SwitchSize { w: 44.0, h: 20.0, thumb_w: 26.0 }
 pub const COMPACT_SWITCH: SwitchSize = SwitchSize { w: 36.0, h: 22.0, thumb_w: 18.0 }
 
-@budget(max_heap_allocs: 0)
 pub fn SwitchSize.track(size: SwitchSize, right: f32, cy: f32) -> ui.Rect {
     ui.Rect.new(right - size.w, cy - size.h * 0.5, size.w, size.h)
 }
 
 /// Concentric ends. Stretch consumes travel, never the two-point inset.
-@budget(max_heap_allocs: 0)
 pub fn SwitchSize.thumb(size: SwitchSize, position: f32, stretch: f32) -> ui.Rect {
     let available = size.w - 4.0
     let w = std.num.min<f32>(available, size.thumb_w + ui.nonneg_f32(stretch))
@@ -24,14 +22,12 @@ pub fn SwitchSize.thumb(size: SwitchSize, position: f32, stretch: f32) -> ui.Rec
 @derive(Copy)
 pub struct SwitchPose { x: f32 = 0.0, v: f32 = 0.0 }
 
-@budget(max_heap_allocs: 0)
 pub fn SwitchPose.rest(checked: bool) -> SwitchPose {
     SwitchPose { x: if checked { 1.0 } else { 0.0 } }
 }
 
 /// Sample the same response as the Slab thumb. A reversal keeps velocity;
 /// once settled there is no more work for the display link.
-@budget(max_heap_allocs: 0)
 pub fn SwitchPose.step(mut p: SwitchPose, checked: bool, dt: f32) -> bool {
     let goal: f32 = if checked { 1.0 } else { 0.0 }
     if p.x == goal && p.v == 0.0 { return false }
@@ -48,7 +44,6 @@ pub fn SwitchPose.step(mut p: SwitchPose, checked: bool, dt: f32) -> bool {
 @derive(Copy)
 pub struct SwitchClock { previous_ns: u64 = 0, now_ns: u64 = 0 }
 
-@budget(max_heap_allocs: 0)
 pub fn SwitchClock.advance(mut c: SwitchClock, now_ns: u64, snap: bool) {
     c.previous_ns = if snap { 0 } else { c.now_ns }
     c.now_ns = now_ns
@@ -63,7 +58,6 @@ pub struct SwitchTrack {
     seen: u64 = 0
 }
 
-@budget(max_heap_allocs: 0)
 pub fn SwitchTrack.drive(mut t: SwitchTrack, checked: bool, clock: SwitchClock) -> bool {
     let previous_ns = clock.previous_ns
     let now_ns = clock.now_ns

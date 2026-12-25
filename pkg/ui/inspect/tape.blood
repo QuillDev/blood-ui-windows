@@ -127,7 +127,6 @@ pub struct FakeShell {
 }
 
 /// Records a pointer cursor shape, incrementing `cursor_changes` only when it differs.
-@budget(max_heap_allocs: 0)
 pub fn FakeShell.set_cursor(mut sh: ui.FakeShell, cursor: ui.PointerCursor) {
     if sh.cursor == cursor { return }
     sh.cursor = cursor

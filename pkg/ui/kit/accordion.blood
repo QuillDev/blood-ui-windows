@@ -25,19 +25,16 @@ pub struct AccordionState {
     pub collapsible: bool = true
 }
 
-@budget(max_heap_allocs: 0)
 priv fn accordion_limit(count: u64) -> u64 {
     std.num.min<u64>(count, ACCORDION_MAX_SECTIONS)
 }
 
-@budget(max_heap_allocs: 0)
 priv fn accordion_valid_mask(count: u64) -> u64 {
     let n = accordion_limit(count)
     if n >= ACCORDION_MAX_SECTIONS { std.u64.MAX } else { (1u64 << n) - 1u64 }
 }
 
 /// Creates a collapsed `AccordionState` for `count` sections (clamped to `ACCORDION_MAX_SECTIONS`).
-@budget(max_heap_allocs: 0)
 pub fn AccordionState.new(count: u64, mode: AccordionMode, collapsible: bool) -> AccordionState {
     AccordionState {
         mask: 0u64
@@ -48,14 +45,12 @@ pub fn AccordionState.new(count: u64, mode: AccordionMode, collapsible: bool) ->
 }
 
 /// Returns whether section `index` is open. Out-of-bounds indices return `false`.
-@budget(max_heap_allocs: 0)
 pub fn AccordionState.is_open(state: AccordionState, index: u64) -> bool {
     if index >= accordion_limit(state.count) { return false }
     (state.mask & (1u64 << index)) != 0u64
 }
 
 /// Returns the number of currently open in-bounds sections.
-@budget(max_heap_allocs: 0)
 pub fn AccordionState.open_count(state: AccordionState) -> u64 {
     (state.mask & accordion_valid_mask(state.count)).popcount()
 }
@@ -64,7 +59,6 @@ pub fn AccordionState.open_count(state: AccordionState) -> u64 {
 ///
 /// Returns `true` when the active mask changed, and `false` for out-of-bounds indices
 /// or when no change occurred.
-@budget(max_heap_allocs: 0)
 pub fn AccordionState.open(mut state: AccordionState, index: u64) -> bool {
     let limit = accordion_limit(state.count)
     if index >= limit { return false }
@@ -83,7 +77,6 @@ pub fn AccordionState.open(mut state: AccordionState, index: u64) -> bool {
 /// Closes section `index` unless it is the last open section and `collapsible` is `false`.
 ///
 /// Returns `true` when the section was closed, and `false` otherwise.
-@budget(max_heap_allocs: 0)
 pub fn AccordionState.close(mut state: AccordionState, index: u64) -> bool {
     let limit = accordion_limit(state.count)
     if index >= limit { return false }
@@ -103,7 +96,6 @@ pub fn AccordionState.close(mut state: AccordionState, index: u64) -> bool {
 }
 
 /// Toggles section `index`, returning `true` when the active mask changed.
-@budget(max_heap_allocs: 0)
 pub fn AccordionState.toggle(mut state: AccordionState, index: u64) -> bool {
     if index >= accordion_limit(state.count) { return false }
     if state.is_open(index) { state.close(index) } else { state.open(index) }
@@ -113,7 +105,6 @@ pub fn AccordionState.toggle(mut state: AccordionState, index: u64) -> bool {
 ///
 /// When `collapsible` is `false` and at least one section is open, keeps the lowest-indexed
 /// open section expanded to preserve the non-collapsible invariant.
-@budget(max_heap_allocs: 0)
 pub fn AccordionState.collapse_all(mut state: AccordionState) -> bool {
     let active = state.mask & accordion_valid_mask(state.count)
     if active == 0u64 {

@@ -55,6 +55,11 @@ struct Shell {
     live_depth: u32
     in_live: bool
 
+    /// The renderer, in a box. 0 until the first drawing, and again after the card is lost.
+    gpu: u64
+    /// When to try the card again after losing it.
+    retry: u64
+
     animating: bool
     next_tick: u64
     script_step: u64
@@ -260,7 +265,13 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
     let s = h.read()
     if !s.closing || s.users != 0 || s.gone { return }
     h.edit { mut s => s.gone = true }
+    if s.headless && !h.inbox({ mut q => q.custom }) { let _ = h.save(options(command_line()).picture) }
     for id in s.hotkeys { if id != 0 && s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
+    if s.gpu != 0 {
+        let g = std.hot.box_into_inner<Gpu>(s.gpu)
+        g.close()
+        h.edit { mut s => s.gpu = 0 }
+    }
     if s.window != 0 {
         let _ = Win.set_long(s.window, -21, 0)
         let _ = Win.destroy_window(s.window)

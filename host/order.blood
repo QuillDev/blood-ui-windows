@@ -1,0 +1,65 @@
+/// Puts what a frame draws into order: the base layer before the overlay, and lower bands before higher ones.
+namespace host
+
+const OVERLAY: u32 = 256
+const DROPPED: u32 = 0xffff_ffff
+
+/// Things to draw, and the layer and band each is in.
+struct Sorted<T> { items: Vec<T>, keys: Vec<u32> }
+
+/// Keeps at most `most` things, the base layer's first. `key` gives each one's place, or `DROPPED`.
+fn arrange<T: std.Copy + std.Storable>(from: [T], most: u64, key: T -> u32 from { key }) -> Sorted<T> {
+    let order: Vec<(u32, u64)> = []
+    let base: u64 = 0
+    for i in 0..from.len() { if key(from[i]) < OVERLAY { base += 1 } }
+    let room_base = std.num.min(base, most)
+    let room_over = most - room_base
+    let ordered = true
+    for i in 0..from.len() {
+        let k = key(from[i])
+        if k == DROPPED { continue }
+        if k < OVERLAY {
+            if room_base == 0 { continue }
+            room_base -= 1
+        } else {
+            if room_over == 0 { continue }
+            room_over -= 1
+        }
+        let n = order.len()
+        if n != 0 && order[n - 1].0 > k { ordered = false }
+        order.push((k, i))
+    }
+    if !ordered { order.sort_by { (a: (u32, u64), b: (u32, u64)) -> std.Ordering => a.0.cmp(b.0) } }
+    Sorted { items: [from[o.1].clone() for o in order], keys: [o.0 for o in order] }
+}
+
+/// Adds something under everything else.
+fn Sorted.put_first<T: std.Copy + std.Storable>(mut s: Sorted<T>, move item: T) {
+    s.items.reverse()
+    s.items.push(move item)
+    s.items.reverse()
+    s.keys.reverse()
+    s.keys.push(0)
+    s.keys.reverse()
+}
+
+fn place(flags: u32) -> u32 { ((flags >> 8) & 255) | (if flags & 4 != 0 { OVERLAY } else { 0 }) }
+/// A quad or picture names its clip only when bit 5 is set. A clip the frame doesn't have hides it.
+fn placed(flags: u32, clips: u64) -> u32 { if flags & 32 != 0 && (flags >> 16).to_u64() >= clips { DROPPED } else { place(flags) } }
+fn placed_by(clip: u32, flags: u32, clips: u64) -> u32 { if clip != DROPPED && clip.to_u64() >= clips { DROPPED } else { place(flags) } }
+/// Where the run of things sharing the key at `from` ends.
+fn run_end(keys: [u32], from: u64) -> u64 {
+    let i = from
+    while i < keys.len() && keys[i] == keys[from] { i += 1 }
+    i
+}
+
+/// The dark strip behind a sidebar.
+fn backing(w: f32, h: f32) -> ui.engine.QuadInst {
+    let none = std.simd.f16x4.splat(0.0)
+    let gray = ui.srgb_u8_to_linear(24)
+    ui.engine.QuadInst {
+        rect: std.simd.f32x4.from_array([0.0, 0.0, w, h]), clip: std.simd.f32x4.splat(0.0), kind: 0, flags: 0, radii: none, border: none
+        fill: std.simd.f32x4.from_array([gray, gray, ui.srgb_u8_to_linear(26), 1.0]).to_f16(), second_ink: none, shadow: none
+    }
+}

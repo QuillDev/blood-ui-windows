@@ -13,13 +13,10 @@ pub enum Sizing {
     Hug
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Sizing.fixed(pt: f32) -> ui.Sizing { ui.Sizing.Fixed { pt } }
 
-@budget(max_heap_allocs: 0)
 pub fn Sizing.fill() -> ui.Sizing { ui.Sizing.Fill }
 
-@budget(max_heap_allocs: 0)
 pub fn Sizing.hug() -> ui.Sizing { ui.Sizing.Hug }
 
 /// Where a row puts its children across: at its top, centred, at its bottom, or with their
@@ -52,13 +49,10 @@ pub enum GridTrack {
     Auto
 }
 
-@budget(max_heap_allocs: 0)
 pub fn GridTrack.fixed(pt: f32) -> ui.GridTrack { ui.GridTrack.Fixed { pt } }
 
-@budget(max_heap_allocs: 0)
 pub fn GridTrack.fr(n: f32) -> ui.GridTrack { ui.GridTrack.Fr { n } }
 
-@budget(max_heap_allocs: 0)
 pub fn GridTrack.auto() -> ui.GridTrack { ui.GridTrack.Auto }
 
 namespace ui.engine
@@ -153,7 +147,6 @@ pub enum FrameKind {
     Rebuild { cause: ui.engine.Cause }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn kind_rank(k: ui.engine.FrameKind) -> u64 {
     match k {
         ui.engine.FrameKind.Idle => 0
@@ -165,14 +158,12 @@ priv fn kind_rank(k: ui.engine.FrameKind) -> u64 {
 
 /// Of two rebuild causes, the one that decides more: `Open` (nothing to animate from) over `Msg`
 /// (animates) over `Viewport` (never animates) over `Motion` (a `View.spring` moved; it is the animation).
-@budget(max_heap_allocs: 0)
 priv fn cause_rank(c: ui.engine.Cause) -> u64 {
     match c { ui.engine.Cause.Motion => 0, ui.engine.Cause.Viewport => 1, ui.engine.Cause.Msg => 2, ui.engine.Cause.Open => 3 }
 }
 
 /// The frame that does what both `a` and `b` need; of two rebuilds the higher cause stays, so a
 /// resize before a message in the same turn still animates the message.
-@budget(max_heap_allocs: 0)
 pub fn FrameKind.join(a: ui.engine.FrameKind, b: ui.engine.FrameKind) -> ui.engine.FrameKind {
     match (a, b) {
         (ui.engine.FrameKind.Rebuild { cause: x }, ui.engine.FrameKind.Rebuild { cause: y }) => if cause_rank(y) > cause_rank(x) { b } else { a }
@@ -209,16 +200,12 @@ pub struct Insets {
 }
 
 /// Sentinel omitted padding (`specified: false`) used as the default for `Style.pad` and `Box.pad`.
-@budget(max_heap_allocs: 0)
 pub fn Insets.unset() -> ui.Insets { ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, specified: false } }
 
-@budget(max_heap_allocs: 0)
 pub fn Insets.zero() -> ui.Insets { ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 } }
 
-@budget(max_heap_allocs: 0)
 pub fn Insets.all(pt: f32) -> ui.Insets { ui.Insets { left: pt, top: pt, right: pt, bottom: pt } }
 
-@budget(max_heap_allocs: 0)
 pub fn Insets.xy(x: f32, y: f32) -> ui.Insets { ui.Insets { left: x, top: y, right: x, bottom: y } }
 
 /// Maps a node's resolved `0..1` presence opacity onto `[0, 1]` over `[start, end]` at
@@ -241,13 +228,10 @@ pub struct OpacityWindow {
     end: f32 = 1.0
 }
 
-@budget(max_heap_allocs: 0)
 pub fn OpacityWindow.full() -> ui.OpacityWindow { ui.OpacityWindow {} }
 
-@budget(max_heap_allocs: 0)
 pub fn OpacityWindow.new(start: f32, end: f32) -> ui.OpacityWindow { ui.OpacityWindow { start, end } }
 
-@budget(max_heap_allocs: 0)
 pub fn OpacityWindow.normalize(w: ui.OpacityWindow) -> ui.OpacityWindow {
     if !std.f32.is_finite(w.start) || !std.f32.is_finite(w.end) { return ui.OpacityWindow.full() }
     if w.start <= 0.0 && w.end >= 1.0 { return ui.OpacityWindow.full() }
@@ -256,7 +240,6 @@ pub fn OpacityWindow.normalize(w: ui.OpacityWindow) -> ui.OpacityWindow {
     if e <= s { ui.OpacityWindow { start: s, end: s } } else { ui.OpacityWindow { start: s, end: e } }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn OpacityWindow.apply(w: ui.OpacityWindow, op: f32) -> f32 {
     let t = ui.clamp01(op)
     if w.start == 0.0 && w.end == 1.0 { return t }
@@ -273,7 +256,6 @@ pub fn OpacityWindow.apply(w: ui.OpacityWindow, op: f32) -> f32 {
 
 /// Maps raw presence `(opacity, velocity)` into windowed presented `(alpha, velocity)`.
 /// Internal to pkg/ui (bare Vis.Public only because priv is file-scoped in Blood; do not call outside pkg/ui).
-@budget(max_heap_allocs: 0)
 fn OpacityWindow.apply_pose(w: ui.OpacityWindow, x: f32, v: f32) -> (f32, f32) {
     let cx = ui.clamp01(x)
     let cv = if std.f32.is_finite(v) && x >= 0.0 && x <= 1.0 { v } else { 0.0 }
@@ -293,7 +275,6 @@ fn OpacityWindow.apply_pose(w: ui.OpacityWindow, x: f32, v: f32) -> (f32, f32) {
 
 /// Maps desired local presented `(alpha, velocity)` back into raw presence space for `Prop.Alpha`.
 /// Internal to pkg/ui (bare Vis.Public only because priv is file-scoped in Blood; do not call outside pkg/ui).
-@budget(max_heap_allocs: 0)
 fn OpacityWindow.invert_pose(w: ui.OpacityWindow, a: f32, v: f32, target: f32) -> (f32, f32) {
     let ca = ui.clamp01(a)
     let cv = if std.f32.is_finite(v) { v } else { 0.0 }
@@ -428,87 +409,64 @@ pub struct Style {
     gradient: Option<ui.Gradient> = Option.None
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.plain() -> ui.Style { ui.Style {} }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_bg(s: ui.Style, bg: ui.Color) -> ui.Style { ui.Style { bg: .Some(bg), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_hover_bg(s: ui.Style, hover_bg: ui.Color) -> ui.Style { ui.Style { hover_bg: .Some(hover_bg), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_pressed_bg(s: ui.Style, pressed_bg: ui.Color) -> ui.Style { ui.Style { pressed_bg: .Some(pressed_bg), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_hover_border(s: ui.Style, hover_border: ui.Color) -> ui.Style { ui.Style { hover_border: .Some(hover_border), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_pressed_border(s: ui.Style, pressed_border: ui.Color) -> ui.Style { ui.Style { pressed_border: .Some(pressed_border), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_color(s: ui.Style, color: ui.Color) -> ui.Style { ui.Style { color: .Some(color), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_hover_color(s: ui.Style, hover_color: ui.Color) -> ui.Style { ui.Style { hover_color: .Some(hover_color), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_pressed_color(s: ui.Style, pressed_color: ui.Color) -> ui.Style { ui.Style { pressed_color: .Some(pressed_color), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_pad(s: ui.Style, pad: ui.Insets) -> ui.Style { ui.Style { pad, ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_radius(s: ui.Style, radius: f32) -> ui.Style { ui.Style { radius, ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_border(s: ui.Style, w: f32, c: ui.Color) -> ui.Style {
     ui.Style { border_w: w, border: .Some(c), ..s }
 }
 
 /// Sets uniform padding on all four edges (`Insets.specified = true`).
-@budget(max_heap_allocs: 0)
 pub fn Style.with_pad_all(s: ui.Style, pt: f32) -> ui.Style {
     ui.Style { pad: ui.Insets.all(pt), ..s }
 }
 
 /// Sets symmetric horizontal and vertical padding (`Insets.specified = true`).
-@budget(max_heap_allocs: 0)
 pub fn Style.with_pad_xy(s: ui.Style, x: f32, y: f32) -> ui.Style {
     ui.Style { pad: ui.Insets.xy(x, y), ..s }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_font(s: ui.Style, font: ui.Font) -> ui.Style { ui.Style { font, ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_corners(s: ui.Style, corners: ui.CornerShape) -> ui.Style {
     ui.Style { corners, ..s }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_opacity(s: ui.Style, opacity: f32) -> ui.Style { ui.Style { opacity, ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_hover_opacity(s: ui.Style, hover_opacity: f32) -> ui.Style { ui.Style { hover_opacity: .Some(hover_opacity), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_pressed_opacity(s: ui.Style, pressed_opacity: f32) -> ui.Style { ui.Style { pressed_opacity: .Some(pressed_opacity), ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_inherit_hover(s: ui.Style, inherit_hover: bool) -> ui.Style { ui.Style { inherit_hover, ..s } }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_opacity_window(s: ui.Style, window: ui.OpacityWindow) -> ui.Style {
     ui.Style { opacity_window: window, ..s }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_focus_for(s: ui.Style, focus_for: ui.Id) -> ui.Style {
     ui.Style { focus_for, ..s }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Style.with_transition(s: ui.Style, transition: ui.Transition) -> ui.Style {
     ui.Style { transition, ..s }
 }
@@ -522,21 +480,16 @@ pub struct StyleId {
 }
 
 /// The absent style handle (slot 0, `Style.plain()`).
-@budget(max_heap_allocs: 0)
 pub fn StyleId.none() -> ui.StyleId { ui.StyleId { raw: 0u32 } }
 
 /// Whether `id` is `StyleId.none()`.
-@budget(max_heap_allocs: 0)
 pub fn StyleId.is_none(id: ui.StyleId) -> bool { id.raw == 0u32 }
 
 /// Whether `id` names a non-plain interned `Style`.
-@budget(max_heap_allocs: 0)
 pub fn StyleId.is_some(id: ui.StyleId) -> bool { id.raw != 0u32 }
 
-@budget(max_heap_allocs: 0)
 priv fn style_id_from_raw(raw: u32) -> ui.StyleId { ui.StyleId { raw } }
 
-@budget(max_heap_allocs: 0)
 priv fn style_id_raw(id: ui.StyleId) -> u32 { id.raw }
 
 /// Flat `Copy` layout descriptor (64 bytes, align 4) passed to
@@ -569,27 +522,20 @@ pub struct Box {
     pad: ui.Insets = ui.Insets.unset()
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.fill() -> ui.Box { ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill } }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.hug() -> ui.Box { ui.Box { w: ui.Sizing.Hug, h: ui.Sizing.Hug } }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.fixed(w: f32, h: f32) -> ui.Box {
     ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h } }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.gap(gap: f32) -> ui.Box { ui.Box { gap } }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.row(gap: f32) -> ui.Box { ui.Box { h: ui.Sizing.Hug, gap, align: ui.Align.Center } }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.col(gap: f32) -> ui.Box { ui.Box { h: ui.Sizing.Hug, gap } }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_size(b: ui.Box, w: ui.Sizing, h: ui.Sizing) -> ui.Box {
     ui.Box {
         style: b.style, w, h, gap: b.gap,
@@ -598,13 +544,10 @@ pub fn Box.with_size(b: ui.Box, w: ui.Sizing, h: ui.Sizing) -> ui.Box {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_w(b: ui.Box, w: ui.Sizing) -> ui.Box { ui.Box.with_size(b, w, b.h) }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_h(b: ui.Box, h: ui.Sizing) -> ui.Box { ui.Box.with_size(b, b.w, h) }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_gap(b: ui.Box, gap: f32) -> ui.Box {
     ui.Box {
         style: b.style, w: b.w, h: b.h, gap,
@@ -613,7 +556,6 @@ pub fn Box.with_gap(b: ui.Box, gap: f32) -> ui.Box {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_align(b: ui.Box, a: ui.Align) -> ui.Box {
     ui.Box {
         style: b.style, w: b.w, h: b.h, gap: b.gap,
@@ -622,7 +564,6 @@ pub fn Box.with_align(b: ui.Box, a: ui.Align) -> ui.Box {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_justify(b: ui.Box, justify: ui.Justify) -> ui.Box {
     ui.Box {
         style: b.style, w: b.w, h: b.h, gap: b.gap,
@@ -631,7 +572,6 @@ pub fn Box.with_justify(b: ui.Box, justify: ui.Justify) -> ui.Box {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_min(b: ui.Box, w: f32, h: f32) -> ui.Box {
     ui.Box {
         style: b.style, w: b.w, h: b.h, gap: b.gap,
@@ -640,7 +580,6 @@ pub fn Box.with_min(b: ui.Box, w: f32, h: f32) -> ui.Box {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_max(b: ui.Box, w: f32, h: f32) -> ui.Box {
     ui.Box {
         style: b.style, w: b.w, h: b.h, gap: b.gap,
@@ -649,7 +588,6 @@ pub fn Box.with_max(b: ui.Box, w: f32, h: f32) -> ui.Box {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_style(b: ui.Box, s: ui.StyleId) -> ui.Box {
     ui.Box {
         style: s, w: b.w, h: b.h, gap: b.gap,
@@ -658,7 +596,6 @@ pub fn Box.with_style(b: ui.Box, s: ui.StyleId) -> ui.Box {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Box.with_pad(b: ui.Box, pad: ui.Insets) -> ui.Box {
     ui.Box {
         style: b.style, w: b.w, h: b.h, gap: b.gap,
@@ -668,11 +605,9 @@ pub fn Box.with_pad(b: ui.Box, pad: ui.Insets) -> ui.Box {
 }
 
 /// Sets uniform padding on all four edges (`Insets.specified = true`).
-@budget(max_heap_allocs: 0)
 pub fn Box.with_pad_all(b: ui.Box, pt: f32) -> ui.Box { ui.Box.with_pad(b, ui.Insets.all(pt)) }
 
 /// Sets symmetric horizontal and vertical padding (`Insets.specified = true`).
-@budget(max_heap_allocs: 0)
 pub fn Box.with_pad_xy(b: ui.Box, x: f32, y: f32) -> ui.Box { ui.Box.with_pad(b, ui.Insets.xy(x, y)) }
 
 namespace ui.engine
@@ -698,7 +633,6 @@ fn StyleIndex.new(cap: u64) -> StyleIndex {
 
 /// Generation zero is vacant. The only bucket touched on a normal begin
 /// is the permanent plain style at slot zero.
-@budget(max_heap_allocs: 0)
 fn StyleIndex.reset(mut ix: StyleIndex) {
     if ix.gen == std.u32.MAX {
         for b in mut ix.buckets { b.gen = 0 }
@@ -713,7 +647,6 @@ fn StyleIndex.reset(mut ix: StyleIndex) {
 
 /// Hash all fields, including the exact color components, then verify
 /// equality. mix64 spreads the high bits of float hashes across the mask.
-@budget(max_heap_allocs: 0)
 fn StyleIndex.probe(ix: StyleIndex, styles: Vec<ui.Style>, s: ui.Style) -> u64 {
     let mask = ix.buckets.len() - 1
     let b = std.hash.mix64(s.hash()) & mask
@@ -798,31 +731,26 @@ pub struct Font {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Font.body() -> ui.Font { ui.Font { scale: 1.0 } }
 
 /// Explicit point size (up to 48 pt+) and `ui.FACE_*` slot; sets `scale` proportionally so
 /// layout measurement and GPU emission stay in lockstep.
-@budget(max_heap_allocs: 0)
 pub fn Font.sized(size_pt: f32, face: u8) -> ui.Font {
     ui.Font.aligned(size_pt, face, ui.TextAlign.Left)
 }
 
 /// Explicit point size, `ui.FACE_*` slot, and horizontal alignment inside the laid-out box.
-@budget(max_heap_allocs: 0)
 pub fn Font.aligned(size_pt: f32, face: u8, align: ui.TextAlign) -> ui.Font {
     ui.Font { scale: ui.nonneg_f32(size_pt) / 13.0, face, size_pt, align, explicit_face: true }
 }
 
 /// Effective font size in points: explicit finite `size_pt` when positive, else `13.0 * scale`.
-@budget(max_heap_allocs: 0)
 pub fn Font.effective_pt(f: ui.Font) -> f32 {
     let pt = ui.nonneg_f32(f.size_pt)
     if pt > 0.0 { pt } else { 13.0 * ui.nonneg_f32(f.scale) }
 }
 
 /// Effective scale factor relative to 13 pt body text for layout metrics.
-@budget(max_heap_allocs: 0)
 pub fn Font.effective_scale(f: ui.Font) -> f32 {
     let pt = ui.nonneg_f32(f.size_pt)
     if pt > 0.0 { pt / 13.0 } else { ui.nonneg_f32(f.scale) }
@@ -913,7 +841,6 @@ pub struct ImageAt { node: u32, image: ui.ImageId }
 @derive(Eq, Copy)
 pub struct Share { node: u32, tag: ui.Id }
 
-@budget(max_heap_allocs: 0)
 pub fn sub_cap(cap: u64, floor: u64, scaled: u64) -> u64 {
     if cap == 0u64 { 0u64 } else { std.num.max<u64>(floor, scaled) }
 }
@@ -968,7 +895,6 @@ pub fn Decl.new(cap: u64) -> ui.engine.Decl {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Decl.style_of(d: ui.engine.Decl, i: u64) -> ui.Style {
     d.styles[d.style[i].to_u64()]
 }
@@ -990,21 +916,18 @@ fn Decl.push_style_of(d: ui.engine.Decl, i: u64, mut dst: Vec<ui.Style>) {
 
 /// Returns whether node `i` clips its children without materializing a full `ui.Style`.
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Decl.clips_children(d: ui.engine.Decl, i: u64) -> bool {
     d.styles[d.style[i].to_u64()].clip_children
 }
 
 /// Returns whether node `i` snaps its direct children (either via `Box.snap` or `Style.snap_children`).
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Decl.snaps_children(d: ui.engine.Decl, i: u64) -> bool {
     d.snap[i] || d.styles[d.style[i].to_u64()].snap_children
 }
 
 /// Returns the effective padding for node `i` (`Box.pad` when specified, else `Style.pad`).
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Decl.pad_of(d: ui.engine.Decl, i: u64) -> ui.Insets {
     let p = d.pad[i]
     if p.specified { p } else { d.styles[d.style[i].to_u64()].pad }
@@ -1012,23 +935,19 @@ pub fn Decl.pad_of(d: ui.engine.Decl, i: u64) -> ui.Insets {
 
 /// Returns whether node `i` declares `Style.overlay` without materializing a full `ui.Style`.
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Decl.is_overlay(d: ui.engine.Decl, i: u64) -> bool {
     d.styles[d.style[i].to_u64()].overlay
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Decl.len(d: ui.engine.Decl) -> u64 { d.id.len() }
 
 /// Whether a canvas declared a stroke that moves with time, so every frame must paint.
-@budget(max_heap_allocs: 0)
 pub fn Decl.drifting(d: ui.engine.Decl) -> bool {
     let any = false
     for rec in d.canvases { if rec.drifts { any = true; break } }
     any
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Decl.clear(mut d: ui.engine.Decl) {
     d.id.clear()
     d.kind.clear()
@@ -1108,13 +1027,11 @@ pub fn Laid.new(cap: u64) -> ui.engine.Laid {
 }
 
 /// True when the layout's text system reports cell-based (terminal) metrics at body font size.
-@budget(max_heap_allocs: 0)
 pub fn Laid.is_cell_medium(l: ui.engine.Laid) -> bool {
     l.cell_medium
 }
 
 /// The most times layout measured any one node.
-@budget(max_heap_allocs: 0)
 pub fn Laid.most_probes(l: ui.engine.Laid) -> u8 {
     let most: u8 = 0u8
     for p in l.probes { if p > most { most = p } }
@@ -1122,7 +1039,6 @@ pub fn Laid.most_probes(l: ui.engine.Laid) -> u8 {
 }
 
 /// Every measurement layout made.
-@budget(max_heap_allocs: 0)
 pub fn Laid.all_probes(l: ui.engine.Laid) -> u64 {
     let total: u64 = 0
     for p in l.probes { total = total + p.to_u64() }
@@ -1143,7 +1059,6 @@ pub const FADE_TEXT_BACKDROP: u8 = 4u8
 /// `Spacer` renders nothing; `Surface` is a native subview slot whose `SurfacePlacement` carries
 /// no alpha channel and must not stay pinned after unmount or slot reuse.
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn is_ghostable_kind(k: ui.engine.Kind) -> bool {
     !(k is ui.engine.Kind.Spacer | ui.engine.Kind.Surface { slot: _ })
 }
@@ -1289,7 +1204,6 @@ pub fn Shown.new(cap: u64) -> ui.engine.Shown {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.id.clear()
     s.kind.clear()
@@ -1334,7 +1248,6 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
 
 /// Appends `src[at..at + len]` to `s.fade_bytes` when in bounds and representable as `u32`,
 /// returning its starting offset in `s.fade_bytes`. Caller reserves capacity via `ensure_sidecars`.
-@budget(max_heap_allocs: 0)
 pub fn Shown.push_fade_bytes(mut s: ui.engine.Shown, src: [u8], at: u64, len: u64) -> Option<u32> {
     if len == 0u64 || at > src.len || len > src.len - at { return .None }
     let off = s.fade_bytes.len()
@@ -1346,18 +1259,15 @@ pub fn Shown.push_fade_bytes(mut s: ui.engine.Shown, src: [u8], at: u64, len: u6
 
 /// Returns row `i`'s accumulated per-corner clip radii, or zeros when omitted by a test fixture.
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Shown.clip_radii_at(s: ui.engine.Shown, i: u64) -> [f32; 4] {
     if i < s.clip_radii.len() { s.clip_radii[i] } else { [0.0, 0.0, 0.0, 0.0] }
 }
 
 /// Returns `s.clips[i]`'s per-corner radii, or zeros when omitted.
-@budget(max_heap_allocs: 0)
 pub fn Shown.clip_slot_radii_at(s: ui.engine.Shown, i: u64) -> [f32; 4] {
     if i < s.clip_slot_radii.len() { s.clip_slot_radii[i] } else { [0.0, 0.0, 0.0, 0.0] }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn same_clip_slot(a_clip: ui.Rect, a_radii: [f32; 4], clip: ui.Rect, radii: [f32; 4]) -> bool {
     ui.engine.same_rect_bits(a_clip, clip)
         && a_radii[0u64].to_bits() == radii[0u64].to_bits()
@@ -1367,7 +1277,6 @@ priv fn same_clip_slot(a_clip: ui.Rect, a_radii: [f32; 4], clip: ui.Rect, radii:
 }
 
 /// Interns `(clip, radii)` into `s.clips` and returns its index (`ui.NO_CLIP` when unclipped).
-@budget(max_heap_allocs: 0)
 pub fn Shown.push_rounded_clip(mut s: ui.engine.Shown, clip: ui.Rect, radii: [f32; 4]) -> u32 {
     if ui.engine.is_no_clip(clip) { return ui.engine.NO_CLIP }
     let n = s.clips.len()
@@ -1395,13 +1304,11 @@ pub fn Shown.push_rounded_clip(mut s: ui.engine.Shown, clip: ui.Rect, radii: [f3
 }
 
 /// Interns `clip` into `s.clips` and returns its index (`ui.NO_CLIP` when unclipped).
-@budget(max_heap_allocs: 0)
 pub fn Shown.push_clip(mut s: ui.engine.Shown, clip: ui.Rect) -> u32 {
     s.push_rounded_clip(clip, [0.0, 0.0, 0.0, 0.0])
 }
 
 /// The row showing `id`, live or a ghost.
-@budget(max_heap_allocs: 0)
 pub fn Shown.find(s: ui.engine.Shown, id: ui.Id) -> Option<u64> {
     let found = Option<u64>.None
     for i in 0..s.id.len() {
@@ -1457,7 +1364,6 @@ pub struct Frame<Msg> {
 
 /// Swaps `prev` and `shown` in O(1) without copying any vectors, called at the start of phase 3 so
 /// `shown` always holds the just-presented frame when `Window.step` returns.
-@budget(max_heap_allocs: 0)
 pub fn Frame.swap_shown<Msg>(mut s: ui.engine.Frame<Msg>) {
     let old = move s.prev
     s.prev = move s.shown

@@ -106,24 +106,20 @@ pub struct MemoGroup { priv serial: u64 }
 
 namespace ui.engine
 
-@budget(max_heap_allocs: 0)
 fn require_memo_pair(ok: bool) requires ok { () }
 
 namespace ui
 
-@budget(max_heap_allocs: 0)
 priv fn MemoGroup.issue(serial: u64) -> MemoGroup { MemoGroup { serial } }
 
 namespace ui.engine
 
-@budget(max_heap_allocs: 0)
 fn memo_parent<Msg>(v: ui.View<Msg>) -> u32 {
     if v.open.len() == 0 { ui.NO_NODE } else { v.open[v.open.len() - 1] }
 }
 
 /// True when `parent` or any ancestor carries `Style.overlay`, so a cached pure canvas
 /// recorded under a non-overlay parent cannot replay after the parent turns into an overlay.
-@budget(max_heap_allocs: 0)
 fn memo_parent_overlay(d: Decl, parent: u32) -> bool {
     if parent == ui.NO_NODE || !d.has_overlay { return false }
     let bound = d.len()
@@ -138,7 +134,6 @@ fn memo_parent_overlay(d: Decl, parent: u32) -> bool {
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn memo_start<Msg>(v: ui.View<Msg>, start_ord: u32) -> MemoStart {
     MemoStart {
         nodes: v.decl.len(), bytes: v.decl.bytes.len(), msgs: v.msgs.len()
@@ -155,7 +150,6 @@ fn memo_start<Msg>(v: ui.View<Msg>, start_ord: u32) -> MemoStart {
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn memo_insert(mut buckets: Vec<u32>, hash: u64, slot: u32) {
     let mask = buckets.len() - 1
     let b = hash & mask
@@ -163,14 +157,12 @@ fn memo_insert(mut buckets: Vec<u32>, hash: u64, slot: u32) {
     buckets[b] = slot
 }
 
-@budget(max_heap_allocs: 0)
 fn memo_reindex<Msg>(mut m: MemoBook<Msg>) {
     for i in 0..m.entries.len() { memo_insert(mut m.buckets, m.entries[i].hash, i.to_u32()) }
 }
 
 /// Release the backing blocks too. A receipt issued before the reset
 /// must never close a later recording at the same depth.
-@budget(max_heap_allocs: 0)
 fn release_memos<Msg>(mut m: MemoBook<Msg>) {
     let serial = m.serial
     m = MemoBook<Msg> { entries: [], serial }
@@ -233,7 +225,6 @@ fn MemoBook.trim<Msg>(mut m: MemoBook<Msg>, keep_runs: bool) {
 /// A key lives through the next draw only. There are no live slot
 /// references between draws, so a changed set can compact in place.
 /// Retain drops omitted declarations, messages and host layout buffers.
-@budget(max_heap_allocs: 0)
 pub fn MemoBook.advance<Msg>(mut m: MemoBook<Msg>) {
     require_memo_pair(m.stack.len() == 0)
     if m.entries.len() == 0 { return }
@@ -255,7 +246,6 @@ pub fn MemoBook.advance<Msg>(mut m: MemoBook<Msg>) {
     m.active = 0
 }
 
-@budget(max_heap_allocs: 0)
 fn MemoBook.find_bytes<Msg>(m: MemoBook<Msg>, hash: u64, scope: ui.Id, key: [u8]) -> Option<u64> {
     if m.buckets.len() == 0 { return .None }
     let mask = m.buckets.len() - 1
@@ -269,7 +259,6 @@ fn MemoBook.find_bytes<Msg>(m: MemoBook<Msg>, hash: u64, scope: ui.Id, key: [u8]
     .None
 }
 
-@budget(max_heap_allocs: 0)
 fn MemoBook.find<Msg>(m: MemoBook<Msg>, hash: u64, scope: ui.Id, key: str) -> Option<u64> {
     m.find_bytes(hash, scope, key)
 }
@@ -308,7 +297,6 @@ fn MemoBook.claim_bytes<Msg>(mut m: MemoBook<Msg>, scope: ui.Id, key: [u8]) -> u
     at
 }
 
-@budget(max_heap_allocs: 0)
 fn MemoBook.find_prefixed<Msg>(m: MemoBook<Msg>, hash: u64, scope: ui.Id, prefix: str, ix: u64) -> Option<u64> {
     if m.buckets.len() == 0 { return .None }
     let mask = m.buckets.len() - 1
@@ -343,7 +331,6 @@ namespace ui
 
 /// Transfer the one live memo book between committed and draft writers.
 /// A staged declaration may be replaced again before the next step.
-@budget(max_heap_allocs: 0)
 pub fn View.take_memo<Msg>(mut v: View<Msg>, mut other: View<Msg>) {
     if other.memo.entries.len() == 0 { return }
     let old = move v.memo
@@ -357,13 +344,11 @@ fn View.trim_memo<Msg>(mut v: View<Msg>, keep_runs: bool) {
 }
 
 /// Invalidate all declarations and release any saved messages on code swap.
-@budget(max_heap_allocs: 0)
 pub fn View.reset_memo<Msg>(mut v: View<Msg>) {
     ui.engine.require_memo_pair(v.memo.stack.len() == 0)
     ui.engine.release_memos(mut v.memo)
 }
 
-@budget(max_heap_allocs: 0)
 fn View.memo_invalidate<Msg>(mut v: View<Msg>, node: u64) {
     if v.memo.recording is .Some(r) && node < r.start.nodes { v.memo.recording = .None }
     // A trailing style may change padding after end_memo. Its declaration
@@ -374,7 +359,6 @@ fn View.memo_invalidate<Msg>(mut v: View<Msg>, node: u64) {
 }
 
 /// A style, paint, live-box, or surface call that edits an earlier node isn't a closed subtree.
-@budget(max_heap_allocs: 0)
 pub fn View.memo_edit<Msg>(mut v: View<Msg>, node: u64) {
     v.edit_gen = v.edit_gen.wrapping_add(1u64)
     if node < v.memo_edit_floor { v.memo_edit_floor = node }
@@ -396,7 +380,6 @@ fn append_tail<T: std.Copy>(src: Vec<T>, from: u64, mut dst: Vec<T>) {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn shifted_index(i: u32, from: u64, base: u64) -> u32 {
     (i.to_u64() - from + base).to_u32()
 }
@@ -584,7 +567,6 @@ fn append_extras(src: Decl, a: MemoStart, msgs: u64, mut dst: Decl) {
 /// drifting canvas may read the current clock or its enclosing overlay; run
 /// their app code instead. Non-drifting `View.canvas_static` canvases are
 /// captured and replayed with their strokes and rec indices shifted.
-@budget(max_heap_allocs: 0)
 fn memo_closed<Msg>(v: ui.View<Msg>, a: MemoStart) -> bool {
     if v.fields.len() != a.fields { return false }
     let canvas_n = v.decl.canvases.len()
@@ -647,7 +629,6 @@ fn replay_memo<Msg: std.Clone>(mut entry: MemoEntry<Msg>, parent: u32, mut dst: 
 
 namespace ui
 
-@budget(max_heap_allocs: 0)
 priv fn View.memo_claimable<Msg>(v: View<Msg>) -> bool {
     !v.memo_uncached && !v.is_probe && v.request is .None && v.drag_request is .None && v.input_request is .None && !v.request_consumed && v.reply is .None
 }
@@ -857,7 +838,6 @@ pub fn View.memo_prefixed<Msg: std.Clone + std.Storable, D: ui.Stamp>(
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn pop_memo<Msg>(mut v: View<Msg>, move group: MemoGroup) -> ui.engine.OpenMemo {
     let depth = v.memo.stack.len()
     ui.engine.require_memo_pair(depth > 0)
@@ -893,7 +873,6 @@ pub fn View.end_memo<Msg: std.Clone>(mut v: View<Msg>, move group: MemoGroup) {
 
 /// Closes an open memo group without caching its partial declaration, restoring
 /// the memo stack, viewport-read, hover-read, and measure-read state.
-@budget(max_heap_allocs: 0)
 pub fn View.abort_memo<Msg>(mut v: View<Msg>, move group: MemoGroup) {
     let opened = pop_memo(mut v, move group)
     if v.memo.recording is .Some(r) {

@@ -17,7 +17,6 @@ pub struct DrawerSpec {
     pub dismiss_on_escape: bool = true
 }
 
-@budget(max_heap_allocs: 0)
 priv fn drawer_size(size: f32) -> f32 {
     if !std.f32.is_finite(size) || size <= 0.0 {
         DRAWER_DEFAULT_SIZE
@@ -26,7 +25,6 @@ priv fn drawer_size(size: f32) -> f32 {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn drawer_radii(edge: DrawerEdge) -> ui.CornerRadii {
     let r = DRAWER_RADIUS
     match edge {

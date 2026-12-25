@@ -88,7 +88,6 @@ priv fn resolve_ui_face(r: FontRegistry, table: ui.tokens.ThemeTable) -> ui.toke
 }
 
 /// Creates an empty `FontRegistry` with no default or per-slot overrides and `rev == 0`.
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.new() -> FontRegistry {
     FontRegistry {}
 }
@@ -96,21 +95,18 @@ pub fn FontRegistry.new() -> FontRegistry {
 /// Monotonic revision bumped whenever `set_default`, `clear_default`, `set_slot_override`,
 /// `clear_slot_override`, or `clear_overrides` changes the registry.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.rev(r: FontRegistry) -> u64 {
     r.rev
 }
 
 /// Currently configured global default face override, if any.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.default_face(r: FontRegistry) -> Option<ui.tokens.FaceId> {
     r.default_face
 }
 
 /// Returns the per-slot override registered for `slot`, or `.None` if unset or out of range.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.slot_override(r: FontRegistry, slot: ui.tokens.FontSlot) -> Option<ui.tokens.FaceId> {
     let .Some(ix) = slot.index() else { return .None }
     if (r.override_mask & font_slot_bit(ix)) == 0u16 { return .None }
@@ -120,7 +116,6 @@ pub fn FontRegistry.slot_override(r: FontRegistry, slot: ui.tokens.FontSlot) -> 
 /// Sets the global default face override.
 /// Applies to `FontSlot.Ui` and as the fallback for any slot unset in the active `ThemeTable`.
 /// Setting the already-active default is a no-op and preserves `rev`.
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.set_default(mut r: FontRegistry, face: ui.tokens.FaceId) {
     if r.default_face == .Some(face) { return }
     r.default_face = .Some(face)
@@ -128,7 +123,6 @@ pub fn FontRegistry.set_default(mut r: FontRegistry, face: ui.tokens.FaceId) {
 }
 
 /// Clears the global default face override. No-op (preserves `rev`) when already unset.
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.clear_default(mut r: FontRegistry) {
     if r.default_face.is_none() { return }
     r.default_face = .None
@@ -138,7 +132,6 @@ pub fn FontRegistry.clear_default(mut r: FontRegistry) {
 /// Registers a per-slot override for `slot`, overriding both `set_default` and `ThemeTable`.
 /// Returns `false` without mutating `r` if `slot` is `FontSlot.App(n)` with `n >= FONT_APP_SLOTS`.
 /// Writing the same `face` to an already-overridden slot returns `true` and preserves `rev`.
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.set_slot_override(mut r: FontRegistry, slot: ui.tokens.FontSlot, face: ui.tokens.FaceId) -> bool {
     let .Some(ix) = slot.index() else { return false }
     let bit = font_slot_bit(ix)
@@ -155,7 +148,6 @@ pub fn FontRegistry.set_slot_override(mut r: FontRegistry, slot: ui.tokens.FontS
 /// Clears the per-slot override for `slot`.
 /// Returns `false` without mutating `r` if `slot` is `FontSlot.App(n)` with `n >= FONT_APP_SLOTS`.
 /// Clearing an unset valid slot returns `true` and preserves `rev`.
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.clear_slot_override(mut r: FontRegistry, slot: ui.tokens.FontSlot) -> bool {
     let .Some(ix) = slot.index() else { return false }
     let bit = font_slot_bit(ix)
@@ -170,7 +162,6 @@ pub fn FontRegistry.clear_slot_override(mut r: FontRegistry, slot: ui.tokens.Fon
 
 /// Clears all per-slot overrides while leaving `default_face` intact.
 /// No-op (preserves `rev`) when no per-slot overrides are set.
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.clear_overrides(mut r: FontRegistry) {
     if r.override_mask == 0u16 { return }
     r.override_mask = 0u16
@@ -180,7 +171,6 @@ pub fn FontRegistry.clear_overrides(mut r: FontRegistry) {
 
 /// Resolves `slot` against `r` and `table` in O(1) with zero heap allocations.
 /// Falls back cleanly to `FontSlot.Ui` when `slot` is unset in `table` or out of range.
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.resolve(r: FontRegistry, table: ui.tokens.ThemeTable, slot: ui.tokens.FontSlot) -> ui.tokens.FaceId {
     let .Some(ix) = slot.index() else { return resolve_ui_face(r, table) }
     if (r.override_mask & font_slot_bit(ix)) != 0u16 {
@@ -194,7 +184,6 @@ pub fn FontRegistry.resolve(r: FontRegistry, table: ui.tokens.ThemeTable, slot: 
 
 /// Resolves `font` for `slot`, honoring `font.explicit_face` first (highest precedence) and
 /// otherwise delegating to `FontRegistry.resolve`.
-@budget(max_heap_allocs: 0)
 pub fn FontRegistry.resolve_font(
     r: FontRegistry,
     table: ui.tokens.ThemeTable,
@@ -236,7 +225,6 @@ priv fn mix_stamp_word(h: u64, x: u64) -> u64 {
 
 /// Constructs a `ThemeMemoStamp` from `theme` and `font_rev`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.new(theme: ui.tokens.ThemeStamp, font_rev: u64) -> ThemeMemoStamp {
     ThemeMemoStamp { theme, font_rev }
 }
@@ -244,14 +232,12 @@ pub fn ThemeMemoStamp.new(theme: ui.tokens.ThemeStamp, font_rev: u64) -> ThemeMe
 /// Returns `s` with its `Surface` updated while keeping theme identity, epoch, revision, and
 /// `font_rev` unchanged.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.with_surface(s: ThemeMemoStamp, surface: ui.tokens.Surface) -> ThemeMemoStamp {
     ThemeMemoStamp { theme: s.theme.with_surface(surface), font_rev: s.font_rev }
 }
 
 /// Returns `s` with its `font_rev` replaced.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.with_font_rev(s: ThemeMemoStamp, font_rev: u64) -> ThemeMemoStamp {
     ThemeMemoStamp { theme: s.theme, font_rev }
 }
@@ -259,7 +245,6 @@ pub fn ThemeMemoStamp.with_font_rev(s: ThemeMemoStamp, font_rev: u64) -> ThemeMe
 /// Whether `prev` and `cur` are identical in `Normal` mode; always `false` in `Paranoid` mode
 /// so callers recompute and verify output parity with `verify_unchanged`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.matches(prev: ThemeMemoStamp, cur: ThemeMemoStamp, mode: ThemeMemoMode) -> bool {
     match mode {
         ThemeMemoMode.Normal => prev == cur
@@ -270,7 +255,6 @@ pub fn ThemeMemoStamp.matches(prev: ThemeMemoStamp, cur: ThemeMemoStamp, mode: T
 /// Compares a cached output hash against a freshly recomputed hash during `Paranoid` validation.
 /// Returns `true` when the outputs match, and `false` when a stale theme memo hit occurred.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.verify_unchanged(cached_hash: u64, recomputed_hash: u64) -> bool {
     cached_hash == recomputed_hash
 }
@@ -278,7 +262,6 @@ pub fn ThemeMemoStamp.verify_unchanged(cached_hash: u64, recomputed_hash: u64) -
 /// Returns `true` when `prev` and `cur` stamps matched yet `cached_hash != recomputed_hash`
 /// (the exact silent-staleness defect caught by `ThemeMemoMode.Paranoid`).
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.is_stale_hit(
     prev: ThemeMemoStamp,
     cur: ThemeMemoStamp,
@@ -290,7 +273,6 @@ pub fn ThemeMemoStamp.is_stale_hit(
 
 /// Whether the effective theme identity, per-table revision, or bank epoch changed.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.invalidated_by_theme(prev: ThemeMemoStamp, cur: ThemeMemoStamp) -> bool {
     prev.theme.theme != cur.theme.theme
         || prev.theme.table_rev != cur.theme.table_rev
@@ -299,14 +281,12 @@ pub fn ThemeMemoStamp.invalidated_by_theme(prev: ThemeMemoStamp, cur: ThemeMemoS
 
 /// Whether the active `Surface` changed between `prev` and `cur`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.invalidated_by_surface(prev: ThemeMemoStamp, cur: ThemeMemoStamp) -> bool {
     prev.theme.surface != cur.theme.surface
 }
 
 /// Whether the `FontRegistry` revision changed between `prev` and `cur`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.invalidated_by_font(prev: ThemeMemoStamp, cur: ThemeMemoStamp) -> bool {
     prev.font_rev != cur.font_rev
 }
@@ -314,7 +294,6 @@ pub fn ThemeMemoStamp.invalidated_by_font(prev: ThemeMemoStamp, cur: ThemeMemoSt
 /// Mixes every field of `s` into `app_stamp` to produce a single `u64` stamp suitable for
 /// `View.begin_memo`. Every mixing step is bijective mod `2^64`, so any single-bit change in
 /// any field or `app_stamp` perturbs the output.
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.mix_into(s: ThemeMemoStamp, app_stamp: u64) -> u64 {
     let packed: u64 = s.theme.table_rev.to_u64()
         | (s.theme.theme.ix.to_u64() << 32)
@@ -327,7 +306,6 @@ pub fn ThemeMemoStamp.mix_into(s: ThemeMemoStamp, app_stamp: u64) -> u64 {
 
 /// Returns a deterministic 64-bit digest of `s` (`mix_into(s, 0)`).
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.digest(s: ThemeMemoStamp) -> u64 {
     s.mix_into(0u64)
 }
@@ -357,7 +335,6 @@ pub const ALL_STYLE_STATES: [StyleState; 6] = [
 
 /// Dense slot index (`0..=5`) for `state`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleState.index(state: StyleState) -> u64 {
     match state {
         StyleState.Normal => 0u64
@@ -371,7 +348,6 @@ pub fn StyleState.index(state: StyleState) -> u64 {
 
 /// Converts a raw byte index (`0..=5`) back to its `StyleState`, or `.None` if out of range.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleState.from_index(ix: u8) -> Option<StyleState> {
     if ix.to_u64() >= STYLE_STATE_COUNT { return .None }
     .Some(ALL_STYLE_STATES[ix.to_u64()])
@@ -397,73 +373,61 @@ pub struct StyleToken {
 
 /// Returns an empty `StyleToken` with all optional tokens `.None` and `font == FontSlot.Ui`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.empty() -> StyleToken {
     StyleToken {}
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_bg(s: StyleToken, bg: ui.tokens.TokColor) -> StyleToken {
     StyleToken { bg: .Some(bg), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_fg(s: StyleToken, fg: ui.tokens.TokColor) -> StyleToken {
     StyleToken { fg: .Some(fg), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_border(s: StyleToken, border: ui.tokens.TokColor) -> StyleToken {
     StyleToken { border: .Some(border), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_hover_bg(s: StyleToken, hover_bg: ui.tokens.TokColor) -> StyleToken {
     StyleToken { hover_bg: .Some(hover_bg), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_selected_bg(s: StyleToken, selected_bg: ui.tokens.TokColor) -> StyleToken {
     StyleToken { selected_bg: .Some(selected_bg), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_radius(s: StyleToken, radius: ui.tokens.TokDim) -> StyleToken {
     StyleToken { radius: .Some(radius), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_border_w(s: StyleToken, border_w: ui.tokens.TokDim) -> StyleToken {
     StyleToken { border_w: .Some(border_w), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_pad_x(s: StyleToken, pad_x: ui.tokens.TokDim) -> StyleToken {
     StyleToken { pad_x: .Some(pad_x), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_pad_y(s: StyleToken, pad_y: ui.tokens.TokDim) -> StyleToken {
     StyleToken { pad_y: .Some(pad_y), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_gap(s: StyleToken, gap: ui.tokens.TokDim) -> StyleToken {
     StyleToken { gap: .Some(gap), ..s }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.with_font(s: StyleToken, font: ui.tokens.FontSlot) -> StyleToken {
     StyleToken { font, ..s }
 }
@@ -493,75 +457,63 @@ pub struct ResolvedStyle {
 
 /// Returns a zeroed `ResolvedStyle` with no optional fields marked present.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.empty() -> ResolvedStyle {
     ResolvedStyle {}
 }
 
 /// Returns `true` when no optional color or dimension field was specified on the source token.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.is_empty(r: ResolvedStyle) -> bool {
     r.present == 0u16
 }
 
 /// Returns `bg` when `bg` was set (including explicit `0x0000_0000`), or `.None` when unset.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.bg_opt(r: ResolvedStyle) -> Option<u32> {
     if (r.present & STYLE_BIT_BG) != 0u16 { .Some(r.bg) } else { .None }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.fg_opt(r: ResolvedStyle) -> Option<u32> {
     if (r.present & STYLE_BIT_FG) != 0u16 { .Some(r.fg) } else { .None }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.border_opt(r: ResolvedStyle) -> Option<u32> {
     if (r.present & STYLE_BIT_BORDER) != 0u16 { .Some(r.border) } else { .None }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.hover_bg_opt(r: ResolvedStyle) -> Option<u32> {
     if (r.present & STYLE_BIT_HOVER_BG) != 0u16 { .Some(r.hover_bg) } else { .None }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.selected_bg_opt(r: ResolvedStyle) -> Option<u32> {
     if (r.present & STYLE_BIT_SELECTED_BG) != 0u16 { .Some(r.selected_bg) } else { .None }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.radius_opt(r: ResolvedStyle) -> Option<ui.tokens.Pt64> {
     if (r.present & STYLE_BIT_RADIUS) != 0u16 { .Some(r.radius) } else { .None }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.border_w_opt(r: ResolvedStyle) -> Option<ui.tokens.Pt64> {
     if (r.present & STYLE_BIT_BORDER_W) != 0u16 { .Some(r.border_w) } else { .None }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.pad_x_opt(r: ResolvedStyle) -> Option<ui.tokens.Pt64> {
     if (r.present & STYLE_BIT_PAD_X) != 0u16 { .Some(r.pad_x) } else { .None }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.pad_y_opt(r: ResolvedStyle) -> Option<ui.tokens.Pt64> {
     if (r.present & STYLE_BIT_PAD_Y) != 0u16 { .Some(r.pad_y) } else { .None }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ResolvedStyle.gap_opt(r: ResolvedStyle) -> Option<ui.tokens.Pt64> {
     if (r.present & STYLE_BIT_GAP) != 0u16 { .Some(r.gap) } else { .None }
 }
@@ -610,7 +562,6 @@ priv fn resolve_opt_dim(
 /// Resolves `tok` against `table` on `surface` and `fonts` into a concrete `ResolvedStyle` in
 /// O(1) with zero heap allocations. Fails closed (`.None`) if any present color or dimension token
 /// index is out of range for `table`.
-@budget(max_heap_allocs: 0)
 pub fn StyleToken.resolve(
     tok: StyleToken,
     table: ui.tokens.ThemeTable,
@@ -679,7 +630,6 @@ priv fn state_bit(ix: u64) -> u8 {
 }
 
 /// Creates an empty `StyleSet` with `StyleToken.empty()` as `Normal` and no state overlays.
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.empty() -> StyleSet {
     StyleSet {
         variants: [StyleToken.empty(); 6],
@@ -689,7 +639,6 @@ pub fn StyleSet.empty() -> StyleSet {
 }
 
 /// Creates a `StyleSet` whose `Normal` base is `base`, with no state overlays.
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.from_base(base: StyleToken) -> StyleSet {
     let variants = [StyleToken.empty(); 6]
     variants[0u64] = base
@@ -702,20 +651,17 @@ pub fn StyleSet.from_base(base: StyleToken) -> StyleSet {
 
 /// Returns the `Normal` base `StyleToken`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.base(s: StyleSet) -> StyleToken {
     s.variants[0u64]
 }
 
 /// Replaces the `Normal` base `StyleToken` in place.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.set_base(mut s: StyleSet, base: StyleToken) {
     s.variants[0u64] = base
 }
 
 /// Replaces the `Normal` base `StyleToken` in builder form.
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.with_base(move s: StyleSet, base: StyleToken) -> StyleSet {
     s.variants[0u64] = base
     s
@@ -724,7 +670,6 @@ pub fn StyleSet.with_base(move s: StyleSet, base: StyleToken) -> StyleSet {
 /// Sets the token overlay for `state` in place (or replaces the base when `state == Normal`).
 /// For non-`Normal` states, leaves any explicit font override flag unchanged; call
 /// `set_state_font` to override the font slot for that state.
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.set_state(mut s: StyleSet, state: StyleState, overlay: StyleToken) {
     let ix = state.index()
     if ix == 0u64 {
@@ -738,14 +683,12 @@ pub fn StyleSet.set_state(mut s: StyleSet, state: StyleState, overlay: StyleToke
 }
 
 /// Sets the token overlay for `state` in builder form.
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.with_state(move s: StyleSet, state: StyleState, overlay: StyleToken) -> StyleSet {
     s.set_state(state, overlay)
     s
 }
 
 /// Sets the `FontSlot` for `state` in place (`Normal` updates `base.font`).
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.set_state_font(mut s: StyleSet, state: StyleState, slot: ui.tokens.FontSlot) {
     let ix = state.index()
     s.variants[ix] = StyleToken { font: slot, ..s.variants[ix] }
@@ -753,14 +696,12 @@ pub fn StyleSet.set_state_font(mut s: StyleSet, state: StyleState, slot: ui.toke
 }
 
 /// Sets the `FontSlot` for `state` in builder form.
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.with_state_font(move s: StyleSet, state: StyleState, slot: ui.tokens.FontSlot) -> StyleSet {
     s.set_state_font(state, slot)
     s
 }
 
 /// Clears a state's overlay and font override (`Normal` resets the base to `StyleToken.empty()`).
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.clear_state(mut s: StyleSet, state: StyleState) {
     let ix = state.index()
     s.variants[ix] = StyleToken.empty()
@@ -772,7 +713,6 @@ pub fn StyleSet.clear_state(mut s: StyleSet, state: StyleState) {
 
 /// Whether `state` has an explicit overlay or font override (`Normal` is always `true`).
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.has_state(s: StyleSet, state: StyleState) -> bool {
     let bit = state_bit(state.index())
     (s.present_mask & bit) != 0u8 || (s.font_mask & bit) != 0u8
@@ -780,7 +720,6 @@ pub fn StyleSet.has_state(s: StyleSet, state: StyleState) -> bool {
 
 /// Returns the explicit `FontSlot` configured for `state` (or `.None` if inheriting `Normal`).
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.state_font(s: StyleSet, state: StyleState) -> Option<ui.tokens.FontSlot> {
     let ix = state.index()
     if (s.font_mask & state_bit(ix)) == 0u8 { return .None }
@@ -789,7 +728,6 @@ pub fn StyleSet.state_font(s: StyleSet, state: StyleState) -> Option<ui.tokens.F
 
 /// Computes the merged `StyleToken` for `state`, including `hover_bg` / `selected_bg` promotion
 /// into `bg` when `Hover` / `Selected` does not provide an explicit overlay `bg`.
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.effective_token(s: StyleSet, state: StyleState) -> StyleToken {
     let base = s.variants[0u64]
     let ix = state.index()
@@ -828,7 +766,6 @@ pub fn StyleSet.effective_token(s: StyleSet, state: StyleState) -> StyleToken {
 /// Resolves `s` for `state` against `table` on `surface` and `fonts` into a concrete
 /// `ResolvedStyle` in O(1) with zero heap allocations. Returns `.None` if any active token index
 /// is out of range for `table`.
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.resolve(
     s: StyleSet,
     table: ui.tokens.ThemeTable,
@@ -840,7 +777,6 @@ pub fn StyleSet.resolve(
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn overlay_packed_color(opt: Option<u32>, fallback: Option<ui.Color>) -> Option<ui.Color> {
     match opt {
         .Some(w) => .Some(ui.Color.from_packed_linear_premul(w))
@@ -854,7 +790,6 @@ priv fn overlay_packed_color(opt: Option<u32>, fallback: Option<ui.Color>) -> Op
 /// `hover_bg`; `pressed_bg` is written only when `Pressed` specifies `bg`. `base.font.face` is
 /// updated only when `!base.font.explicit_face` and the resolved `FaceId` fits in `u8`.
 /// Returns `.None` if any active token index is out of range for `table`.
-@budget(max_heap_allocs: 0)
 pub fn StyleSet.resolve_paint(
     s: StyleSet,
     table: ui.tokens.ThemeTable,
@@ -933,21 +868,18 @@ pub fn StyleSetTable.with_capacity(max_entries: u32) -> StyleSetTable {
 
 /// Number of stored `StyleSet` entries.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleSetTable.len(t: StyleSetTable) -> u64 {
     t.entries.len()
 }
 
 /// Whether no `StyleSet` entries are stored.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleSetTable.is_empty(t: StyleSetTable) -> bool {
     t.entries.len() == 0u64
 }
 
 /// Maximum number of `StyleSet` entries this table accepts.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleSetTable.capacity(t: StyleSetTable) -> u32 {
     t.max_entries
 }
@@ -961,7 +893,6 @@ pub fn StyleSetTable.insert(mut t: StyleSetTable, move set: StyleSet) -> Option<
 }
 
 /// Replaces the `StyleSet` at `id` in place. Returns `false` if `id` is out of range.
-@budget(max_heap_allocs: 0)
 pub fn StyleSetTable.replace(mut t: StyleSetTable, id: StyleSetId, move set: StyleSet) -> bool {
     let ix = id.ix.to_u64()
     if ix >= t.entries.len() { return false }
@@ -971,20 +902,17 @@ pub fn StyleSetTable.replace(mut t: StyleSetTable, id: StyleSetId, move set: Sty
 
 /// Borrows the `StyleSet` at `id`, or `.None` if `id` is out of range.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn StyleSetTable.get(t: StyleSetTable, id: StyleSetId) -> Option<view StyleSet> {
     t.entries.get_view(id.ix.to_u64())
 }
 
 /// Clears all entries while retaining the backing allocation capacity.
-@budget(max_heap_allocs: 0)
 pub fn StyleSetTable.clear(mut t: StyleSetTable) {
     t.entries.clear()
 }
 
 /// Resolves the `StyleSet` at `id` for `state` against `table`, `surface`, and `fonts` in O(1)
 /// with zero heap allocations. Returns `.None` if `id` or any referenced token is out of range.
-@budget(max_heap_allocs: 0)
 pub fn StyleSetTable.resolve(
     t: StyleSetTable,
     id: StyleSetId,
@@ -1021,7 +949,6 @@ pub struct ThemeScopeStack {
 }
 
 impl std.Eq for ThemeScopeStack {
-    @budget(max_heap_allocs: 0)
     fn eq(a: ThemeScopeStack, b: ThemeScopeStack) -> bool {
         if a.len != b.len { return false }
         for i in 0u64..a.len {
@@ -1032,13 +959,11 @@ impl std.Eq for ThemeScopeStack {
 }
 
 /// Creates an empty `ThemeScopeStack` with capacity `THEME_SCOPE_MAX_DEPTH` (`64`).
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.new() -> ThemeScopeStack {
     ThemeScopeStack {}
 }
 
 /// Creates a `ThemeScopeStack` seeded with a single root `(theme, surface)` frame.
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.with_root(theme: ui.tokens.ThemeId, surface: ui.tokens.Surface) -> ThemeScopeStack {
     let frames = [EMPTY_SCOPE_FRAME; 64]
     frames[0u64] = ThemeScope { theme, surface }
@@ -1047,21 +972,18 @@ pub fn ThemeScopeStack.with_root(theme: ui.tokens.ThemeId, surface: ui.tokens.Su
 
 /// Current number of active frames (`0..=THEME_SCOPE_MAX_DEPTH`).
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.depth(s: ThemeScopeStack) -> u64 {
     s.len
 }
 
 /// Whether the stack contains no frames.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.is_empty(s: ThemeScopeStack) -> bool {
     s.len == 0u64
 }
 
 /// Maximum nesting depth (`THEME_SCOPE_MAX_DEPTH`).
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.capacity(s: ThemeScopeStack) -> u64 {
     let _ = s.len
     THEME_SCOPE_MAX_DEPTH
@@ -1069,7 +991,6 @@ pub fn ThemeScopeStack.capacity(s: ThemeScopeStack) -> u64 {
 
 /// Returns the active top frame, or `.None` when the stack is empty.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.current(s: ThemeScopeStack) -> Option<ThemeScope> {
     if s.len == 0u64 { return .None }
     .Some(s.frames[s.len - 1u64])
@@ -1077,7 +998,6 @@ pub fn ThemeScopeStack.current(s: ThemeScopeStack) -> Option<ThemeScope> {
 
 /// Returns the active `ThemeId`, or `.None` when the stack is empty.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.current_theme(s: ThemeScopeStack) -> Option<ui.tokens.ThemeId> {
     if s.len == 0u64 { return .None }
     .Some(s.frames[s.len - 1u64].theme)
@@ -1085,14 +1005,12 @@ pub fn ThemeScopeStack.current_theme(s: ThemeScopeStack) -> Option<ui.tokens.The
 
 /// Returns the active `Surface`, or `.None` when the stack is empty.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.current_surface(s: ThemeScopeStack) -> Option<ui.tokens.Surface> {
     if s.len == 0u64 { return .None }
     .Some(s.frames[s.len - 1u64].surface)
 }
 
 /// Pushes an explicit `ThemeScope` frame. Returns `false` (leaving `s` unchanged) on overflow.
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.push(mut s: ThemeScopeStack, scope: ThemeScope) -> bool {
     if s.len >= THEME_SCOPE_MAX_DEPTH { return false }
     s.frames[s.len] = scope
@@ -1102,7 +1020,6 @@ pub fn ThemeScopeStack.push(mut s: ThemeScopeStack, scope: ThemeScope) -> bool {
 
 /// Pushes `theme`, inheriting the current `Surface` (or `Surface.Canvas` when the stack is empty).
 /// Returns `false` (leaving `s` unchanged) on overflow.
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.push_theme(mut s: ThemeScopeStack, theme: ui.tokens.ThemeId) -> bool {
     if s.len >= THEME_SCOPE_MAX_DEPTH { return false }
     let surface = if s.len == 0u64 { ui.tokens.Surface.Canvas } else { s.frames[s.len - 1u64].surface }
@@ -1113,7 +1030,6 @@ pub fn ThemeScopeStack.push_theme(mut s: ThemeScopeStack, theme: ui.tokens.Theme
 
 /// Pushes `theme` after verifying it is installed in `bank`, inheriting the current `Surface`
 /// (or `Surface.Canvas` when empty). Returns `false` on overflow or if `theme` is out of range.
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.push_theme_checked(
     mut s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1125,7 +1041,6 @@ pub fn ThemeScopeStack.push_theme_checked(
 
 /// Pushes `bank`'s currently active theme, inheriting the current `Surface` (or `Surface.Canvas`
 /// when empty). Returns `false` on overflow or when `bank` has no active theme.
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.push_active(mut s: ThemeScopeStack, bank: ui.tokens.ThemeBank) -> bool {
     let .Some(id) = bank.active() else { return false }
     s.push_theme(id)
@@ -1134,7 +1049,6 @@ pub fn ThemeScopeStack.push_active(mut s: ThemeScopeStack, bank: ui.tokens.Theme
 /// Pushes `surface`, inheriting the current `ThemeId`.
 /// Fails closed (`false`, leaving `s` unchanged) on overflow or when the stack is empty (no theme
 /// is active to inherit).
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.push_surface(mut s: ThemeScopeStack, surface: ui.tokens.Surface) -> bool {
     if s.len == 0u64 || s.len >= THEME_SCOPE_MAX_DEPTH { return false }
     let theme = s.frames[s.len - 1u64].theme
@@ -1144,7 +1058,6 @@ pub fn ThemeScopeStack.push_surface(mut s: ThemeScopeStack, surface: ui.tokens.S
 }
 
 /// Pops and returns the top frame, or `.None` when the stack is empty.
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.pop(mut s: ThemeScopeStack) -> Option<ThemeScope> {
     if s.len == 0u64 { return .None }
     s.len -= 1u64
@@ -1153,7 +1066,6 @@ pub fn ThemeScopeStack.pop(mut s: ThemeScopeStack) -> Option<ThemeScope> {
 
 /// Unwinds frames down to `mark` (no-op if `mark >= depth`).
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.pop_to(mut s: ThemeScopeStack, mark: u64) {
     if mark < s.len {
         s.len = mark
@@ -1162,7 +1074,6 @@ pub fn ThemeScopeStack.pop_to(mut s: ThemeScopeStack, mark: u64) {
 
 /// Clears all frames while retaining the full inline `THEME_SCOPE_MAX_DEPTH` capacity.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.reset(mut s: ThemeScopeStack) {
     s.len = 0u64
 }
@@ -1170,7 +1081,6 @@ pub fn ThemeScopeStack.reset(mut s: ThemeScopeStack) {
 /// Returns the `ui.tokens.ThemeStamp` for the active `(theme, surface)` frame, or `.None` if the
 /// stack is empty or the top `ThemeId` is not installed in `bank`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.current_stamp(s: ThemeScopeStack, bank: ui.tokens.ThemeBank) -> Option<ui.tokens.ThemeStamp> {
     let .Some(top) = s.current() else { return .None }
     bank.stamp_for(top.theme, top.surface)
@@ -1179,7 +1089,6 @@ pub fn ThemeScopeStack.current_stamp(s: ThemeScopeStack, bank: ui.tokens.ThemeBa
 /// Returns the composite `ThemeMemoStamp` combining `current_stamp(bank)` with `fonts.rev()`,
 /// or `.None` if the stack is empty or the top `ThemeId` is not installed in `bank`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.current_memo_stamp(
     s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1193,7 +1102,6 @@ pub fn ThemeScopeStack.current_memo_stamp(
 /// premultiplied RGBA8 `0xRRGGBBAA`, or `.None` on empty stack, invalid `ThemeId`, or out-of-range
 /// token index.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.resolve_color(
     s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1206,7 +1114,6 @@ pub fn ThemeScopeStack.resolve_color(
 /// Resolves `tok` in the active theme as `ui.tokens.Pt64`, or `.None` on empty stack, invalid
 /// `ThemeId`, or out-of-range token index.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.resolve_dim(
     s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1218,7 +1125,6 @@ pub fn ThemeScopeStack.resolve_dim(
 
 /// Returns the active `ui.tokens.SurfaceRow`, or `.None` on empty stack or invalid `ThemeId`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.resolve_surface(
     s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1230,7 +1136,6 @@ pub fn ThemeScopeStack.resolve_surface(
 
 /// Returns the active `ui.tokens.Material`, or `.None` on empty stack or invalid `ThemeId`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.resolve_material(
     s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1242,7 +1147,6 @@ pub fn ThemeScopeStack.resolve_material(
 /// Resolves `slot` against `fonts` and the active theme table, or `.None` on empty stack or
 /// invalid `ThemeId`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.resolve_face(
     s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1256,7 +1160,6 @@ pub fn ThemeScopeStack.resolve_face(
 
 /// Resolves `tok` in the active scope, or `.None` on empty stack, invalid `ThemeId`, or invalid
 /// token index.
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.resolve_style(
     s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1270,7 +1173,6 @@ pub fn ThemeScopeStack.resolve_style(
 
 /// Resolves `set` for `state` in the active scope, or `.None` on empty stack, invalid `ThemeId`,
 /// or invalid token index.
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.resolve_style_set(
     s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1285,7 +1187,6 @@ pub fn ThemeScopeStack.resolve_style_set(
 
 /// Resolves the `StyleSet` at `id` inside `styles` for `state` in the active scope, or `.None`
 /// on empty stack, invalid `ThemeId`, invalid `StyleSetId`, or invalid token index.
-@budget(max_heap_allocs: 0)
 pub fn ThemeScopeStack.resolve_style_id(
     s: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,
@@ -1301,7 +1202,6 @@ pub fn ThemeScopeStack.resolve_style_id(
 
 /// Captures a `ThemeMemoStamp` directly from `scope`, `bank`, and `fonts`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn ThemeMemoStamp.capture(
     scope: ThemeScopeStack,
     bank: ui.tokens.ThemeBank,

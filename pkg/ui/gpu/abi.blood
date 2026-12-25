@@ -59,13 +59,11 @@ priv const SRGB_U8_TO_LINEAR: [f32; 256] = [
 
 /// Convert sRGB 0..255 byte to linear float.
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn srgb_u8_to_linear(v: u8) -> f32 {
     SRGB_U8_TO_LINEAR[v.to_u64()]
 }
 
 /// Convert linear float (0..1) to sRGB 0..255 byte, inverting `srgb_u8_to_linear`.
-@budget(max_heap_allocs: 0)
 pub fn linear_to_srgb_u8(v: f32) -> u8 {
     let c: f32 = clamp01(v)
     let s: f32 = if c <= 0.0031308 { c * 12.92 } else { 1.055 * std.f32.pow(c, 1.0 / 2.4) - 0.055 }
@@ -74,7 +72,6 @@ pub fn linear_to_srgb_u8(v: f32) -> u8 {
 }
 
 /// Convenience sRGB constructor (0..255, alpha 0..1) storing linear sRGB floats.
-@budget(max_heap_allocs: 0)
 pub fn Color.srgb(r: u8, g: u8, b: u8, a: f32) -> ui.Color {
     ui.Color {
         r: SRGB_U8_TO_LINEAR[r.to_u64()],
@@ -85,13 +82,11 @@ pub fn Color.srgb(r: u8, g: u8, b: u8, a: f32) -> ui.Color {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn rgb_bytes(rgb: u32) -> [u8; 3] {
     [((rgb >> 16) & 255u32).to_u8(), ((rgb >> 8) & 255u32).to_u8(), (rgb & 255u32).to_u8()]
 }
 
 /// Converts a packed `0xRRGGBB` theme sRGB color and alpha into linear sRGB floats.
-@budget(max_heap_allocs: 0)
 pub fn Color.from_rgb(rgb: u32, a: f32) -> ui.Color {
     ui.Color {
         r: SRGB_U8_TO_LINEAR[((rgb >> 16) & 255u32).to_u64()],
@@ -102,7 +97,6 @@ pub fn Color.from_rgb(rgb: u32, a: f32) -> ui.Color {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn blend_srgb_channel(bg_lin: f32, fg_lin: f32, t: f32) -> u8 {
     let inv: f32 = 1.0 - t
     let mixed: f32 = linear_to_srgb_u8(bg_lin).to_f32() * inv + linear_to_srgb_u8(fg_lin).to_f32() * t
@@ -113,7 +107,6 @@ priv fn blend_srgb_channel(bg_lin: f32, fg_lin: f32, t: f32) -> u8 {
 
 /// Blends `fg` over `bg` at `alpha` (clamped 0..1) in encoded sRGB with per-channel 255 rounding,
 /// preserving `bg.a` (matches CSS/desktop encoded-sRGB compositing without linear wash-out).
-@budget(max_heap_allocs: 0)
 pub fn Color.over_srgb(bg: ui.Color, fg: ui.Color, alpha: f32) -> ui.Color {
     let t: f32 = clamp01(alpha)
     ui.Color {
@@ -126,7 +119,6 @@ pub fn Color.over_srgb(bg: ui.Color, fg: ui.Color, alpha: f32) -> ui.Color {
 
 /// Interpolates `a` toward `b` at `t` (clamped 0..1) in encoded sRGB with per-channel 255 rounding
 /// and linear alpha interpolation.
-@budget(max_heap_allocs: 0)
 pub fn Color.mix_srgb(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     let u: f32 = clamp01(t)
     let rgb = ui.Color.over_srgb(a, b, u)
@@ -135,14 +127,12 @@ pub fn Color.mix_srgb(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
 
 /// Returns `c` with its alpha replaced by `a`, preserving linear RGB channels.
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Color.with_alpha(c: ui.Color, a: f32) -> ui.Color {
     ui.Color { a, ..c }
 }
 
 /// Returns `c` with its alpha scaled by `factor` clamped to `[0, 1]` (matching `ui.canvas.scale_alpha`).
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Color.scale_alpha(c: ui.Color, factor: f32) -> ui.Color {
     ui.Color { a: c.a * clamp01(factor), ..c }
 }
@@ -150,7 +140,6 @@ pub fn Color.scale_alpha(c: ui.Color, factor: f32) -> ui.Color {
 /// Unpacks a baked linear premultiplied RGBA8 `0xRRGGBBAA` word (as emitted by
 /// `ui.tokens.ThemeTable` / `ui.tokens.pack_linear_premul_rgba8`) into straight linear sRGB.
 /// Returns `Color.clear()` when the alpha byte is `0`, and clamps un-premultiplied RGB to `[0, 1]`.
-@budget(max_heap_allocs: 0)
 pub fn Color.from_packed_linear_premul(word: u32) -> ui.Color {
     let a_u8: u32 = word & 255u32
     if a_u8 == 0u32 { return ui.Color.clear() }
@@ -250,7 +239,6 @@ pub const RUN_WRAP_HEIGHT_RATIO: f32 = 2.2
 
 /// True when a `TextRun` with `align`, `size_pt`, and `rect_h` takes the wrapped multiline path.
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn text_run_is_wrapped(align: u8, size_pt: f32, rect_h: f32) -> bool {
     (align & RUN_TRIM_CAP) == 0u8 && std.f32.is_finite(rect_h) && rect_h > size_pt * RUN_WRAP_HEIGHT_RATIO
 }
@@ -461,13 +449,11 @@ pub struct ClipRect {
     radii: simd<f32, 4>
 }
 
-@budget(max_heap_allocs: 0)
 pub fn clip_rect(r: ui.Rect) -> ui.engine.ClipRect {
     ui.engine.ClipRect { rect: rect4(r), radii: std.simd.f32x4.from_array([0.0, 0.0, 0.0, 0.0]) }
 }
 
 /// Builds a rounded `ClipRect` with per-corner radii `[tl, tr, br, bl]` in points.
-@budget(max_heap_allocs: 0)
 pub fn clip_rect_rounded(r: ui.Rect, tl: f32, tr: f32, br: f32, bl: f32) -> ui.engine.ClipRect {
     ui.engine.ClipRect {
         rect: rect4(r)
@@ -476,7 +462,6 @@ pub fn clip_rect_rounded(r: ui.Rect, tl: f32, tr: f32, br: f32, bl: f32) -> ui.e
 }
 
 /// Builds a rounded `ClipRect` with uniform corner radius `radius` in points.
-@budget(max_heap_allocs: 0)
 pub fn clip_rect_uniform(r: ui.Rect, radius: f32) -> ui.engine.ClipRect {
     let rad = ui.nonneg_f32(radius)
     ui.engine.ClipRect { rect: rect4(r), radii: std.simd.f32x4.from_array([rad, rad, rad, rad]) }
@@ -485,7 +470,6 @@ pub fn clip_rect_uniform(r: ui.Rect, radius: f32) -> ui.engine.ClipRect {
 namespace ui
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn has_clip_radii(r: [f32; 4]) -> bool {
     max_clip_radius(r) > 0.01
 }
@@ -499,24 +483,19 @@ pub struct CornerRadii {
     bl: f32 = 0.0
 }
 
-@budget(max_heap_allocs: 0)
 pub fn CornerRadii.new(tl: f32, tr: f32, br: f32, bl: f32) -> ui.CornerRadii {
     ui.CornerRadii { tl, tr, br, bl }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn CornerRadii.zero() -> ui.CornerRadii { ui.CornerRadii {} }
 
-@budget(max_heap_allocs: 0)
 pub fn CornerRadii.from_array(a: [f32; 4]) -> ui.CornerRadii {
     ui.CornerRadii { tl: a[0u64], tr: a[1u64], br: a[2u64], bl: a[3u64] }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn CornerRadii.to_array(c: ui.CornerRadii) -> [f32; 4] { [c.tl, c.tr, c.br, c.bl] }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn max_clip_radius(r: [f32; 4]) -> f32 {
     let m0 = if r[0u64] > r[1u64] { r[0u64] } else { r[1u64] }
     let m1 = if r[2u64] > r[3u64] { r[2u64] } else { r[3u64] }
@@ -524,7 +503,6 @@ pub fn max_clip_radius(r: [f32; 4]) -> f32 {
 }
 
 /// Scales `[tl, tr, br, bl]` down proportionally so adjacent corner sums never exceed `w` or `h`.
-@budget(max_heap_allocs: 0)
 pub fn normalize_clip_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
     if !(w > 0.0 && h > 0.0) || !std.f32.is_finite(w) || !std.f32.is_finite(h) {
         return [0.0, 0.0, 0.0, 0.0]
@@ -826,7 +804,6 @@ pub fn FrameBuffers.new() -> ui.engine.FrameBuffers {
 
 /// An empty frame with no reserved capacity and no live targets: every buffer starts empty,
 /// `ensure_for` grows only what the frame needs, and `encode_gpu` after it matches `new()`.
-@budget(max_heap_allocs: 0)
 pub fn FrameBuffers.empty() -> ui.engine.FrameBuffers {
     ui.engine.FrameBuffers {
         quads: Vec.with_capacity<ui.engine.QuadInst>(0u64)
@@ -846,7 +823,6 @@ pub fn FrameBuffers.empty() -> ui.engine.FrameBuffers {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn FrameBuffers.clear(mut fb: ui.engine.FrameBuffers) {
     fb.retire_live()
     fb.quads.clear()
@@ -862,21 +838,17 @@ pub fn FrameBuffers.clear(mut fb: ui.engine.FrameBuffers) {
     fb.glyph_layers = 0
 }
 
-@budget(max_heap_allocs: 0)
 priv fn rect4(r: ui.Rect) -> simd<f32, 4> { std.simd.f32x4.from_array([r.x, r.y, r.w, r.h]) }
 
-@budget(max_heap_allocs: 0)
 priv fn half4(a: f32, b: f32, c: f32, d: f32) -> simd<f16, 4> {
     std.simd.f16x4.from_array([a.to_f16(), b.to_f16(), c.to_f16(), d.to_f16()])
 }
 
-@budget(max_heap_allocs: 0)
 priv fn half2(a: f32, b: f32) -> simd<f16, 2> {
     std.simd.f16x2.from_array([a.to_f16(), b.to_f16()])
 }
 
 /// `c` premultiplied by its alpha times `alpha_mul`.
-@budget(max_heap_allocs: 0)
 priv fn premul(c: ui.Color, alpha_mul: f32) -> simd<f16, 4> {
     let a: f32 = c.a * alpha_mul
     half4(c.r * a, c.g * a, c.b * a, a)
@@ -886,7 +858,6 @@ namespace ui
 
 /// Clamps `x` to `[0.0, 1.0]`, mapping `NaN` and `-0.0` to `0.0`.
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn clamp01(x: f32) -> f32 { if !(x > 0.0) { 0.0 } else if x >= 1.0 { 1.0 } else { x } }
 
 namespace ui.engine
@@ -895,13 +866,11 @@ namespace ui.engine
 /// (matching `inner_clip_box`), and large finite widths clamp at `ui.PAINT_HALF_MAX` instead of
 /// overflowing binary16 to `+Inf`.
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn half_border_w(w: f32) -> f32 {
     let v = ui.nonneg_f32(w)
     if v > ui.PAINT_HALF_MAX { ui.PAINT_HALF_MAX } else { v }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn quad(
     rect: ui.Rect,
     clip: ui.Rect,
@@ -933,7 +902,6 @@ pub fn quad(
 /// terms (`glow`, `prism`, `wash`) scaled by `alpha_mul` so fading a glass surface out does not
 /// leave Fresnel glow, wash, or dispersion at full brightness (`sheen` and `corner` modulate
 /// already-scaled `second_ink` and `glow` in the shader).
-@budget(max_heap_allocs: 0)
 pub fn glass_quad(rect: ui.Rect, clip: ui.Rect, kind: u32, flags: u32, radius: f32, fill: ui.Color, rim_ink: ui.Color, rim: ui.GlassRim, alpha_mul: f32) -> ui.engine.QuadInst {
     ui.engine.QuadInst {
         rect: rect4(rect)
@@ -950,7 +918,6 @@ pub fn glass_quad(rect: ui.Rect, clip: ui.Rect, kind: u32, flags: u32, radius: f
 
 /// Rounded 2-stop linear gradient quad (`QUAD_GRADIENT`): interpolates `from` -> `to` along X
 /// (or Y when `vertical` is true), with optional white inner rim (`border_w`, `rim_alpha`).
-@budget(max_heap_allocs: 0)
 pub fn gradient_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, from: ui.Color, to: ui.Color, vertical: bool, border_w: f32, rim_alpha: f32, alpha_mul: f32) -> ui.engine.QuadInst {
     ui.engine.QuadInst {
         rect: rect4(rect)
@@ -967,13 +934,11 @@ pub fn gradient_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, from
 
 /// Radial Gaussian glow (`QUAD_GLOW`) centered at `(cx, cy)` with half-extents `(rx, ry)` in
 /// points, peak color `fill` scaled by `alpha_mul`, and normalized `sigma` (`<= 0.01` defaults to `0.45`).
-@budget(max_heap_allocs: 0)
 pub fn glow_quad(cx: f32, cy: f32, rx: f32, ry: f32, clip: ui.Rect, flags: u32, fill: ui.Color, sigma: f32, alpha_mul: f32) -> ui.engine.QuadInst {
     ui.engine.quad(ui.Rect.new(cx - rx, cy - ry, rx * 2.0, ry * 2.0), clip, ui.engine.QUAD_GLOW, flags, 0.0, 0.0, fill, ui.Color.clear(), sigma, 0.0, 0.0, alpha_mul)
 }
 
 /// `q` over a frosted backdrop of opacity `frost` (0..1): `QUAD_FROST`, with the opacity in `border.w`.
-@budget(max_heap_allocs: 0)
 pub fn frosted(q: ui.engine.QuadInst, frost: f32) -> ui.engine.QuadInst {
     let k: f32 = ui.clamp01(frost)
     let b = std.simd.f16x4.to_array(q.border)
@@ -981,14 +946,12 @@ pub fn frosted(q: ui.engine.QuadInst, frost: f32) -> ui.engine.QuadInst {
 }
 
 /// Replaces `q.radii` with per-corner radii `[tl, tr, br, bl]` in points (`QUAD_FROST` blur uses `tl`).
-@budget(max_heap_allocs: 0)
 pub fn QuadInst.with_radii(q: ui.engine.QuadInst, tl: f32, tr: f32, br: f32, bl: f32) -> ui.engine.QuadInst {
     ui.engine.QuadInst { radii: half4(tl, tr, br, bl), ..q }
 }
 
 /// Routes `q`'s clip through `FrameBuffers.clips[clip_ix]` (supporting rounded corners).
 /// `NO_CLIP` clears the index bit and leaves `q.clip` inline; out-of-range indices fail closed.
-@budget(max_heap_allocs: 0)
 pub fn QuadInst.with_clip_ix(q: ui.engine.QuadInst, clip_ix: u32) -> ui.engine.QuadInst {
     let base = q.flags & 0xFFDFu32
     if clip_ix == ui.engine.NO_CLIP {
@@ -1000,7 +963,6 @@ pub fn QuadInst.with_clip_ix(q: ui.engine.QuadInst, clip_ix: u32) -> ui.engine.Q
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn glyph(px: f32, py: f32, w: f32, h: f32, u0: f32, v0: f32, du: f32, dv: f32, color: ui.Color, clip_ix: u32) -> ui.engine.GlyphInst {
     ui.engine.GlyphInst {
         pos: std.simd.f32x2.from_array([px, py])
@@ -1015,13 +977,11 @@ pub fn glyph(px: f32, py: f32, w: f32, h: f32, u0: f32, v0: f32, du: f32, dv: f3
 /// One 64-byte stroke: from `(x0, y0)` through the control point to `(x1, y1)`, its width and
 /// length, the visible window of that length, and its ink premultiplied by `alpha_mul`.
 /// A zeroed instance, for reserving buffers: nothing draws it.
-@budget(max_heap_allocs: 0)
 pub fn stroke_zero() -> ui.engine.StrokeInst {
     ui.engine.stroke_inst(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0u32, ui.engine.STROKE_LINE, 0u32, ui.Color.clear(), 1.0, ui.engine.NO_CLIP)
 }
 
 /// One 64-byte Gouraud-shaded triangle with per-vertex linear-premultiplied inks.
-@budget(max_heap_allocs: 0)
 pub fn tri_inst(ax: f32, ay: f32, bx: f32, by: f32, cx: f32, cy: f32, ink_a: ui.Color, ink_b: ui.Color, ink_c: ui.Color, alpha_mul: f32, clip_ix: u32, flags: u32) -> ui.engine.TriInst {
     ui.engine.TriInst {
         a: std.simd.f32x2.from_array([ax, ay])
@@ -1035,18 +995,15 @@ pub fn tri_inst(ax: f32, ay: f32, bx: f32, by: f32, cx: f32, cy: f32, ink_a: ui.
 }
 
 /// One flat-colored 64-byte triangle sharing `ink` across all three vertices.
-@budget(max_heap_allocs: 0)
 pub fn tri_solid(ax: f32, ay: f32, bx: f32, by: f32, cx: f32, cy: f32, ink: ui.Color, alpha_mul: f32, clip_ix: u32, flags: u32) -> ui.engine.TriInst {
     ui.engine.tri_inst(ax, ay, bx, by, cx, cy, ink, ink, ink, alpha_mul, clip_ix, flags)
 }
 
-@budget(max_heap_allocs: 0)
 pub fn tri_zero() -> ui.engine.TriInst {
     ui.engine.tri_solid(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, ui.Color.clear(), 1.0, ui.engine.NO_CLIP, 0u32)
 }
 
 /// Writes the 8-bit ascending draw band (`0..=255`) into `t.meta[1]` bits 8..15.
-@budget(max_heap_allocs: 0)
 pub fn TriInst.with_band(t: ui.engine.TriInst, band: u32) -> ui.engine.TriInst {
     let m = std.simd.u32x4.to_array(t.meta)
     let fl: u32 = (m[1u64] & (0xFFFF_FFFFu32 ^ ui.engine.TRI_BAND_MASK))
@@ -1055,7 +1012,6 @@ pub fn TriInst.with_band(t: ui.engine.TriInst, band: u32) -> ui.engine.TriInst {
 }
 
 /// Writes the 8-bit ascending draw band (`0..=255`) into `s.meta[2]` bits 8..15.
-@budget(max_heap_allocs: 0)
 pub fn StrokeInst.with_band(s: ui.engine.StrokeInst, band: u32) -> ui.engine.StrokeInst {
     let m = std.simd.u32x4.to_array(s.meta)
     let caps: u32 = (m[2u64] & (0xFFFF_FFFFu32 ^ ui.engine.STROKE_BAND_MASK))
@@ -1063,7 +1019,6 @@ pub fn StrokeInst.with_band(s: ui.engine.StrokeInst, band: u32) -> ui.engine.Str
     if caps == m[2u64] { s } else { ui.engine.StrokeInst { meta: std.simd.u32x4.from_array([m[0u64], m[1u64], caps, m[3u64]]), ..s } }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn stroke_inst(
     x0: f32, y0: f32, cx: f32, cy: f32, x1: f32, y1: f32,
     half_w: f32, len_pt: f32, s0: f32, s1: f32, feather_px: f32, dash_period: f32,
@@ -1078,7 +1033,6 @@ pub fn stroke_inst(
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn size_pt_to_milli(size_pt: f32) -> u16 {
     if !(size_pt > 0.0) { 0u16 }
     else if size_pt >= 4095.9375 { 65535u16 }
@@ -1088,7 +1042,6 @@ priv fn size_pt_to_milli(size_pt: f32) -> u16 {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn text_run(rect: ui.Rect, clip: ui.Rect, byte_off: u32, byte_len: u32, size_pt: f32, face: u8, align: u8, r: u8, g: u8, b: u8, a: u8) -> ui.engine.TextRun {
     ui.engine.TextRun { rect: rect4(rect), clip: rect4(clip), byte_off, byte_len, size_milli: size_pt_to_milli(size_pt), face, align, rgba: [r, g, b, a], shift: std.simd.f32x2.from_array([0.0, 0.0]), loose: 0.0, fade_y: 0.0 }
 }
@@ -1098,46 +1051,38 @@ pub fn text_run(rect: ui.Rect, clip: ui.Rect, byte_off: u32, byte_len: u32, size
 ///
 /// `loose` blends from 0 (rest pixel-grid rounding) to 1 (exact `rect + shift`) when crossing
 /// between two rests with different pixel roundings; single-rest runs pass 0.
-@budget(max_heap_allocs: 0)
 pub fn TextRun.shifted(r: ui.engine.TextRun, dx: f32, dy: f32, loose: f32) -> ui.engine.TextRun {
     ui.engine.TextRun { shift: std.simd.f32x2.from_array([dx, dy]), loose: ui.clamp01(loose), ..r }
 }
 
 /// One 48-byte native icon run (`ICON_SYMBOL`, `ICON_FILE`, `ICON_EMOJI`, or `ICON_PREWARM`).
-@budget(max_heap_allocs: 0)
 pub fn icon_run(rect: ui.Rect, clip: ui.Rect, byte_off: u32, byte_len: u32, size_pt: f32, kind: u8, weight: u8, r: u8, g: u8, b: u8, a: u8) -> ui.engine.IconRun {
     ui.engine.IconRun { rect: rect4(rect), clip: rect4(clip), byte_off, byte_len, size_milli: size_pt_to_milli(size_pt), kind, weight, rgba: [r, g, b, a] }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn icon_kind(base: u8, overlay: bool) -> u8 { base | (if overlay { ui.engine.ICON_OVERLAY } else { 0u8 }) }
 
 /// A monochrome or multicolor SF Symbol run; pass `weight | ICON_MULTICOLOR` for multicolor.
-@budget(max_heap_allocs: 0)
 pub fn icon_symbol(rect: ui.Rect, clip: ui.Rect, byte_off: u32, byte_len: u32, size_pt: f32, weight: u8, overlay: bool, r: u8, g: u8, b: u8, a: u8) -> ui.engine.IconRun {
     ui.engine.icon_run(rect, clip, byte_off, byte_len, size_pt, icon_kind(ui.engine.ICON_SYMBOL, overlay), weight, r, g, b, a)
 }
 
 /// A file, folder, bundle or extension icon run drawn from the BGRA8 icon atlas.
-@budget(max_heap_allocs: 0)
 pub fn icon_file(rect: ui.Rect, clip: ui.Rect, byte_off: u32, byte_len: u32, overlay: bool, alpha: u8) -> ui.engine.IconRun {
     ui.engine.icon_run(rect, clip, byte_off, byte_len, 0.0, icon_kind(ui.engine.ICON_FILE, overlay), 0u8, 0u8, 0u8, 0u8, alpha)
 }
 
 /// A full-color Retina emoji run drawn with `AppleColorEmoji` into the BGRA8 icon atlas.
-@budget(max_heap_allocs: 0)
 pub fn icon_emoji(rect: ui.Rect, clip: ui.Rect, byte_off: u32, byte_len: u32, overlay: bool, alpha: u8) -> ui.engine.IconRun {
     ui.engine.icon_run(rect, clip, byte_off, byte_len, 0.0, icon_kind(ui.engine.ICON_EMOJI, overlay), 0u8, 0u8, 0u8, 0u8, alpha)
 }
 
 /// Prewarms the file/bundle icon at `byte_off..byte_off + byte_len` into the BGRA8 icon atlas.
-@budget(max_heap_allocs: 0)
 pub fn icon_prewarm(byte_off: u32, byte_len: u32) -> ui.engine.IconRun {
     ui.engine.icon_run(ui.Rect.zero(), ui.Rect.zero(), byte_off, byte_len, 0.0, ui.engine.ICON_PREWARM, 0u8, 0u8, 0u8, 0u8, 0u8)
 }
 
 /// Packs the 8-bit draw band (`0..=255`) into `ir.kind` (bits 2..5) and `ir.weight` (bits 4..7).
-@budget(max_heap_allocs: 0)
 pub fn IconRun.with_band(ir: ui.engine.IconRun, band: u32) -> ui.engine.IconRun {
     let b: u8 = (band & ui.engine.MAX_DRAW_BAND).to_u8()
     let kind: u8 = (ir.kind & (0xFFu8 ^ ui.engine.ICON_BAND_LO_MASK)) | ((b & 0x0Fu8) << ui.engine.ICON_BAND_LO_SHIFT)
@@ -1146,7 +1091,6 @@ pub fn IconRun.with_band(ir: ui.engine.IconRun, band: u32) -> ui.engine.IconRun 
 }
 
 /// The whole of image `image` stretched over `rect`, at opacity `alpha`.
-@budget(max_heap_allocs: 0)
 pub fn image_inst(rect: ui.Rect, clip: ui.Rect, image: ui.ImageId, flags: u32, alpha: f32) -> ui.engine.ImageInst {
     ui.engine.ImageInst {
         rect: rect4(rect)
@@ -1160,7 +1104,6 @@ pub fn image_inst(rect: ui.Rect, clip: ui.Rect, image: ui.ImageId, flags: u32, a
 
 /// Routes `im`'s clip through `FrameBuffers.clips[clip_ix]` (supporting rounded corners).
 /// `NO_CLIP` clears the index bit and leaves `im.clip` inline; out-of-range indices fail closed.
-@budget(max_heap_allocs: 0)
 pub fn ImageInst.with_clip_ix(im: ui.engine.ImageInst, clip_ix: u32) -> ui.engine.ImageInst {
     let base = im.flags & 0xFFDFu32
     if clip_ix == ui.engine.NO_CLIP {

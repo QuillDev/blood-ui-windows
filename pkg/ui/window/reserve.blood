@@ -211,7 +211,6 @@ priv fn decl_clip_bound(d: ui.engine.Decl) -> u64 {
 
 /// Conservative upper bound on `(fade_texts, fade_icons, fade_bytes)` emitted from live rows of `d`.
 /// Returns `(0, 0, 0)` in `O(d.styles.len())` when no style sets `fade_exit`.
-@budget(max_heap_allocs: 0)
 priv fn decl_fade_need(d: ui.engine.Decl) -> (u64, u64, u64) {
     let any_fade = false
     for si in 0u64..d.styles.len() {

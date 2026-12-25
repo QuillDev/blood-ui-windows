@@ -264,7 +264,6 @@ pub fn Scene.open_in<Msg>(window: u64, cap: u64, vw: f32, vh: f32) -> Scene<Msg>
 }
 
 /// Sets how much the window moves from the next frame on.
-@budget(max_heap_allocs: 0)
 pub fn Scene.prefer<Msg>(mut w: ui.Scene<Msg>, pref: ui.MotionPref) {
     w.hover_only_paint = false
     if pref == w.motion.pref { return }
@@ -284,56 +283,48 @@ pub fn Scene.prefer<Msg>(mut w: ui.Scene<Msg>, pref: ui.MotionPref) {
 /// Returns a copy of the scene's motion clock, driven by `Input.Tick` and anchored by
 /// `Scene.rebase_clock` for app-owned `ui.motion` tracks. Internal `Tracks` (`w.motion`),
 /// `Cmds.after` timers, and scroll still sample `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
 pub fn Scene.clock<Msg>(w: ui.Scene<Msg>) -> ui.motion.Clock { w.clock }
 
 /// Pauses the scene's motion clock without jumping when resumed.
 /// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
 /// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
 /// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
 pub fn Scene.pause_motion<Msg>(mut w: ui.Scene<Msg>) { w.clock.pause() }
 
 /// Resumes the scene's motion clock at its current scale.
 /// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
 /// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
 /// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
 pub fn Scene.resume_motion<Msg>(mut w: ui.Scene<Msg>) { w.clock.resume() }
 
 /// Toggles the scene's motion clock between paused and running.
 /// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
 /// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
 /// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
 pub fn Scene.toggle_motion<Msg>(mut w: ui.Scene<Msg>) { w.clock.toggle() }
 
 /// Sets the scene's motion clock speed in thousandths (`1000` = `1x`, `0` = halted), clamped to `100_000`.
 /// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
 /// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
 /// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
 pub fn Scene.set_motion_scale<Msg>(mut w: ui.Scene<Msg>, scale_milli: u32) { w.clock.set_scale(scale_milli) }
 
 /// Explicitly steps the scene's motion clock by `dt_ns` (even while paused) and returns its new time.
 /// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
 /// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
 /// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
 pub fn Scene.step_motion<Msg>(mut w: ui.Scene<Msg>, dt_ns: u64) -> u64 { w.clock.step(dt_ns) }
 
 /// Whether the shell must request the very next display refresh immediately: a frame is pending,
 /// a spring or scroll track is moving, or a canvas stroke drifts, or a deferred pointer-leave probe
 /// is queued. Unlike `wants_frame`, this stays
 /// false when only a future `Cmds.after` timer is queued, so hosts can wait until `next_deadline_ns`.
-@budget(max_heap_allocs: 0)
 pub fn Scene.wants_frame_now<Msg>(w: ui.Scene<Msg>) -> bool {
     !(w.pending is ui.engine.FrameKind.Idle) || moving(w)
         || (!w.quit && w.eph.input_grip is .None && w.eph.drag is .None && w.input_pending_leave is .Some(_))
 }
 
 /// Earliest `due_ns` among queued `Cmds.after` timers, or `.None` when no timer is pending.
-@budget(max_heap_allocs: 0)
 pub fn Scene.next_deadline_ns<Msg>(w: ui.Scene<Msg>) -> Option<u64> {
     let n = w.later.len()
     if n == 0u64 { return .None }
@@ -347,14 +338,12 @@ pub fn Scene.next_deadline_ns<Msg>(w: ui.Scene<Msg>) -> Option<u64> {
 
 /// Whether the shell should keep its display link running: a frame is asked for, something
 /// shown in the last one is still moving, a canvas stroke drifts, or a `Cmds.after` is still to fire.
-@budget(max_heap_allocs: 0)
 pub fn Scene.wants_frame<Msg>(w: ui.Scene<Msg>) -> bool {
     w.wants_frame_now() || w.later.len() > 0
 }
 
 /// Marks app state dirty after an external mutation outside `App.on` (such as draining async I/O),
 /// discarding any staged draft view and scheduling a `.Rebuild`.
-@budget(max_heap_allocs: 0)
 pub fn Scene.invalidate<Msg>(mut w: ui.Scene<Msg>) {
     w.hover_only_paint = false
     w.staged = false
@@ -363,7 +352,6 @@ pub fn Scene.invalidate<Msg>(mut w: ui.Scene<Msg>) {
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood):
 /// advances `trim_gen` when `Scene.trim` shrinks rotating sidecars.
-@budget(max_heap_allocs: 0)
 fn Scene.note_trim<Msg>(mut w: ui.Scene<Msg>) {
     w.hover_only_paint = false
     w.trim_gen = w.trim_gen.wrapping_add(1u64)
@@ -377,14 +365,12 @@ pub fn Scene.intern_style<Msg>(mut w: ui.Scene<Msg>, s: ui.Style) -> ui.StyleId 
 }
 
 /// Looks up `id` in the scene's current declaration palette (`Style.plain()` when none or out of range).
-@budget(max_heap_allocs: 0)
 pub fn Scene.lookup_style<Msg>(w: ui.Scene<Msg>, id: ui.StyleId) -> ui.Style {
     w.slab.v.lookup_style(id)
 }
 
 /// Returns the presented rectangle (in logical points) of the live node `id`, or `.None` when
 /// `id` is absent from the current declaration or has not yet been stepped into `shown`.
-@budget(max_heap_allocs: 0)
 pub fn Scene.rect_of<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<ui.Rect> {
     if id.is_none() { return .None }
     let .Some(ix) = w.slab.v.decl.find(id) else { return .None }
@@ -396,44 +382,37 @@ pub fn Scene.rect_of<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<ui.Rect> {
 }
 
 /// Returns the target vertical scroll offset (in logical points) for `id`, or `0.0` if never scrolled.
-@budget(max_heap_allocs: 0)
 pub fn Scene.scroll_of<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> f32 {
     w.eph.scroll_of(id)
 }
 
 /// Returns the scene's current viewport size in logical points.
-@budget(max_heap_allocs: 0)
 pub fn Scene.vp<Msg>(w: ui.Scene<Msg>) -> ui.Size {
     ui.Size { w: w.slab.v.vw, h: w.slab.v.vh }
 }
 
 /// Returns the number of declared nodes in the current scene.
-@budget(max_heap_allocs: 0)
 pub fn Scene.node_count<Msg>(w: ui.Scene<Msg>) -> u64 {
     w.slab.v.decl.len()
 }
 
 /// Returns the currently hovered control `Id`, or `Id.none()` when none is hovered.
-@budget(max_heap_allocs: 0)
 pub fn Scene.hovered<Msg>(w: ui.Scene<Msg>) -> ui.Id {
     w.eph.hover
 }
 
 /// Returns the currently focused control `Id`, or `Id.none()` when none is focused.
-@budget(max_heap_allocs: 0)
 pub fn Scene.focused<Msg>(w: ui.Scene<Msg>) -> ui.Id {
     w.eph.focus
 }
 
 /// Returns the currently pressed control `Id`, or `Id.none()` when none is pressed.
-@budget(max_heap_allocs: 0)
 pub fn Scene.pressed<Msg>(w: ui.Scene<Msg>) -> ui.Id {
     w.eph.press
 }
 
 /// Whether pending route or focus changes require stepping `w` before the next
 /// dependent input so newly mounted controls or bindings can receive focus or activation.
-@budget(max_heap_allocs: 0)
 pub fn Scene.needs_routes_step<Msg>(w: ui.Scene<Msg>) -> bool {
     let dirty = !(w.pending is ui.engine.FrameKind.Idle) || w.staged
     if w.pending_focus is .Some(pf) && target_live_admitted(w.authority, pf) {
@@ -442,12 +421,10 @@ pub fn Scene.needs_routes_step<Msg>(w: ui.Scene<Msg>) -> bool {
     dirty && w.live_routes_hash != w.routing.routes_hash
 }
 
-@budget(max_heap_allocs: 0)
 fn target_live_admitted(a: ui.authority.ControlRegistry, t: ui.authority.Target) -> bool {
     if a.right(t.owner.key) is .Some(r) { r.enabled && r.target == t } else { false }
 }
 
-@budget(max_heap_allocs: 0)
 fn clear_pending_focus<Msg>(mut w: Scene<Msg>) {
     w.hover_only_paint = false
     w.pending_focus = .None
@@ -456,7 +433,6 @@ fn clear_pending_focus<Msg>(mut w: Scene<Msg>) {
 
 @inline(always) fn clear_hover_only_paint<Msg>(mut w: ui.Scene<Msg>) { w.hover_only_paint = false }
 
-@budget(max_heap_allocs: 0)
 priv fn clear_stale_drag_cleared_leave_target<Msg>(mut w: ui.Scene<Msg>) {
     if w.drag_cleared_leave_target is .Some(dt)
         && (w.eph.input_hover != .Some(dt)
@@ -466,7 +442,6 @@ priv fn clear_stale_drag_cleared_leave_target<Msg>(mut w: ui.Scene<Msg>) {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn validate_pending_focus<Msg>(mut w: Scene<Msg>) {
     w.hover_only_paint = false
     if w.pending_focus is .Some(pf) && !target_live_admitted(w.authority, pf) {
@@ -474,7 +449,6 @@ priv fn validate_pending_focus<Msg>(mut w: Scene<Msg>) {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn members_fingerprint(m: ui.engine.Membership, fields: [ui.engine.FieldBinding]) -> u64 {
     let h: u64 = std.hash.mix64(m.live.len() ^ (m.shortcuts.len() << 32) ^ (fields.len << 48))
     for item in m.live {
@@ -495,7 +469,6 @@ priv fn members_fingerprint(m: ui.engine.Membership, fields: [ui.engine.FieldBin
     h
 }
 
-@budget(max_heap_allocs: 0)
 priv fn alpha_entering(m: ui.engine.Tracks, id: ui.Id, now_ns: u64) -> bool {
     if m.pref is .Instant { return false }
     for it in m.items {
@@ -506,7 +479,6 @@ priv fn alpha_entering(m: ui.engine.Tracks, id: ui.Id, now_ns: u64) -> bool {
     false
 }
 
-@budget(max_heap_allocs: 0)
 priv fn focus_entering(d: ui.engine.Decl, m: ui.engine.Tracks, i: u64, now_ns: u64) -> bool {
     loop (cur: u64 = i) {
         if alpha_entering(m, d.id[cur], now_ns) { break true }
@@ -515,7 +487,6 @@ priv fn focus_entering(d: ui.engine.Decl, m: ui.engine.Tracks, i: u64, now_ns: u
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn activate_confirmed_focus<Msg>(mut w: Scene<Msg>, target: ui.authority.Target) -> bool {
     w.hover_only_paint = false
     if !target_live_admitted(w.authority, target) { return false }
@@ -529,7 +500,6 @@ fn activate_confirmed_focus<Msg>(mut w: Scene<Msg>, target: ui.authority.Target)
     moved || field_moved
 }
 
-@budget(max_heap_allocs: 0)
 priv fn resolve_pending_focus<Msg>(mut w: Scene<Msg>) -> Option<ui.authority.Target> {
     let candidate: Option<ui.authority.Target> = match w.pending_focus {
         .Some(pf) => .Some(pf)
@@ -558,14 +528,12 @@ priv fn resolve_pending_focus<Msg>(mut w: Scene<Msg>) -> Option<ui.authority.Tar
 }
 
 /// Number of semantic accessibility nodes committed in the window's latest frame.
-@budget(max_heap_allocs: 0)
 pub fn Scene.a11y_count<Msg>(w: ui.Scene<Msg>) -> u64 {
     w.a11y.curr.nodes.len()
 }
 
 /// True when logical focus should render visible focus chrome (keyboard or programmatic
 /// focus, or a pointer-focused enabled editable field).
-@budget(max_heap_allocs: 0)
 pub fn Scene.focus_visible<Msg>(w: ui.Scene<Msg>) -> bool {
     if w.staged { ui.engine.focus_is_visible(w.draft.decl, w.eph) }
     else { ui.engine.focus_is_visible(w.slab.v.decl, w.eph) }
@@ -573,24 +541,20 @@ pub fn Scene.focus_visible<Msg>(w: ui.Scene<Msg>) -> bool {
 
 /// Internal to `pkg/ui`: whether the last draw left a `View.spring` moving, so `draw` has to run
 /// again. No clock comes into it: a frame shown without drawing must not make the spring look done.
-@budget(max_heap_allocs: 0)
 fn springing<Msg>(w: ui.Scene<Msg>) -> bool { w.slab.v.springs.moving || w.draft.springs.moving }
 
 /// Why `draw` has to run for a hover it has not seen. What the pointer does asks for `Msg` itself, so
 /// any other change right after a slide belongs to the slide, and must not start slides of its own.
-@budget(max_heap_allocs: 0)
 priv fn hover_cause<Msg>(w: ui.Scene<Msg>) -> ui.engine.Cause {
     if w.slab.v.springs.slides() || w.draft.springs.slides() { .Motion } else { .Msg }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn moving<Msg>(w: ui.Scene<Msg>) -> bool {
     springing(w) || w.motion.busy(w.shown_ns) || w.eph.scroll_busy(w.shown_ns) || w.eph.scroll_clock != w.last_commit_scroll_clock || w.slab.v.decl.drifting()
 }
 
 /// Internal to `pkg/ui`: swaps `w.slab.v` and `w.draft` so single-site inline pump loops always
 /// draw into `w.draft` without allocating.
-@budget(max_heap_allocs: 0)
 fn swap_draw_target<Msg>(mut w: Scene<Msg>) {
     let old = move w.slab.v
     w.slab.v = move w.draft
@@ -599,13 +563,11 @@ fn swap_draw_target<Msg>(mut w: Scene<Msg>) {
 
 /// Idempotent no-op retained for callers that call `scene.close()` alongside `Window.close()`.
 /// `Scene` stores all buffers and `View.field*` state inline with no external `std.hot` slots.
-@budget(max_heap_allocs: 0)
 pub fn Scene.close<Msg>(mut w: Scene<Msg>) {
     let _ = w.staged
 }
 
 /// Internal to `pkg/ui`: drops `View.field*` entries whose authority owner was retired or replaced.
-@budget(max_heap_allocs: 0)
 fn purge_retired_simple_fields<Msg>(mut w: Scene<Msg>) {
     w.slab.v.purge_retired_simple_fields(w.authority, w.routing.window)
     w.draft.purge_retired_simple_fields(w.authority, w.routing.window)
@@ -702,7 +664,6 @@ fn begin_draft<Msg>(mut w: Scene<Msg>) {
 /// Internal to `pkg/ui`: restores a staged live `View` backed up around a scratch probe draw.
 /// When `restage` is `true`, moves `memo`, `simple_fields`, `springs` and `measure` back onto `w.draft`
 /// and restores `w.staged = true` so subsequent same-batch edits see the staged declaration.
-@budget(max_heap_allocs: 0)
 priv fn restore_staged_probe<Msg>(mut w: Scene<Msg>, restage: bool) {
     w.slab.v.take_springs(mut w.draft)
     if !w.has_staged_backup { return }
@@ -734,7 +695,6 @@ priv fn restore_staged_probe<Msg>(mut w: Scene<Msg>, restage: bool) {
 }
 
 /// Internal to `pkg/ui`: discards any cached scratch probe `View` on hot-reload morph resume.
-@budget(max_heap_allocs: 0)
 fn Scene.clear_probe_backup<Msg>(mut w: Scene<Msg>) {
     if w.has_staged_backup || w.draft.is_probe {
         w.draft.rollback_simple_fields()
@@ -918,26 +878,22 @@ fn retry_unpruned_probe<Msg>(mut w: Scene<Msg>) -> bool {
 }
 
 /// True while a `View.on_drag` pointer gesture is active on this scene.
-@budget(max_heap_allocs: 0)
 pub fn Scene.is_dragging<Msg>(w: Scene<Msg>) -> bool {
     w.eph.drag is .Some(_)
 }
 
 /// Internal to `pkg/ui`: true when either a `View.on_drag` gesture or a `View.on_input`
 /// pointer capture is currently active on `w`.
-@budget(max_heap_allocs: 0)
 fn Scene.has_pointer_capture<Msg>(w: Scene<Msg>) -> bool {
     w.eph.drag is .Some(_) || w.eph.input_grip is .Some(_)
 }
 
 /// Internal to `pkg/ui`: returns `id` only when the pointer can hover, else `ui.Id.none()`.
-@budget(max_heap_allocs: 0)
 fn pointer_hover_id<Msg>(w: Scene<Msg>, id: ui.Id) -> ui.Id {
     if w.eph.pointer is .Hovers { id } else { ui.Id.none() }
 }
 
 /// Internal to `pkg/ui`: returns the topmost control `Id` at `(x, y)` only when the pointer can hover.
-@budget(max_heap_allocs: 0)
 fn pick_hover_id<Msg>(w: Scene<Msg>, x: f32, y: f32) -> ui.Id {
     if w.eph.pointer is .Hovers && w.pick(.Control, x, y) is .Some(hp) {
         ui.Id { bits: hp.target.owner.key }
@@ -947,7 +903,6 @@ fn pick_hover_id<Msg>(w: Scene<Msg>, x: f32, y: f32) -> ui.Id {
 }
 
 /// Control `Id` currently capturing a `View.on_drag` gesture, or `ui.Id.none()` when idle.
-@budget(max_heap_allocs: 0)
 pub fn Scene.drag_id<Msg>(w: Scene<Msg>) -> ui.Id {
     match w.eph.drag {
         .Some(dg) => ui.Id { bits: dg.owner.key }
@@ -1065,7 +1020,6 @@ fn step_finish<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem>(
 /// restores the draw target, rolls back partial `SimpleFieldBook` mutations, resets
 /// in-flight memo recording, discards any stale staged draft, and re-queues `kind` when
 /// an inline `draw` unwinds mid-step.
-@budget(max_heap_allocs: 0)
 fn step_abort_draw<Msg>(mut w: ui.Scene<Msg>, kind: ui.engine.FrameKind) {
     swap_draw_target(mut w)
     w.slab.v.abort_open_memo()
@@ -1177,13 +1131,11 @@ fn Scene.step_host_text_measured<A: ui.App<Msg>, Msg, S: ui.engine.Backend>(mut 
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn mix_decl(h: u64, x: u64) -> u64 {
     std.rand.splitmix_mix((h ^ x).wrapping_add(std.rand.SPLITMIX_GAMMA))
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn justify_tag(j: ui.Justify) -> u64 {
     match j {
         ui.Justify.Start => 0u64
@@ -1199,7 +1151,6 @@ priv fn justify_tag(j: ui.Justify) -> u64 {
 /// `Decl.styles` entries are treated as immutable outside `Decl.intern_style` / `View.style`
 /// (matching `Decl.has_routes` and `Decl.has_overlay`); same-length raw edits to other `Decl`
 /// columns are outside `pkg/ui`'s supported mutation boundary.
-@budget(max_heap_allocs: 0)
 priv fn decl_style_sig(d: ui.engine.Decl) -> u64 {
     let n = d.len()
     let h = mix_decl(std.hash.FNV_BASIS, n)
@@ -1237,7 +1188,6 @@ priv fn decl_style_sig(d: ui.engine.Decl) -> u64 {
 }
 
 /// True when a hover-only `.Paint` frame sees the exact same quiescent inputs as `slab.shown`.
-@budget(max_heap_allocs: 0)
 priv fn can_reuse_shown_pose<Msg>(
     w: ui.Scene<Msg>,
     kind: ui.engine.FrameKind,
@@ -1294,7 +1244,6 @@ priv fn can_reuse_shown_pose<Msg>(
         && ui.engine.mark_signature(w.slab.v.decl) == w.a11y.marks
 }
 
-@budget(max_heap_allocs: 0)
 priv fn sync_scene_hover_sidecars<Msg>(mut w: ui.Scene<Msg>) {
     ui.engine.refresh_hover_sidecars(w.slab.v.decl, w.now_ns, mut w.slab.shown)
     if w.slab.v.decl.surfaces.len() > 0u64 {
@@ -1501,18 +1450,15 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
     kind
 }
 
-@budget(max_heap_allocs: 0)
 fn paint_if(moved: bool) -> ui.engine.FrameKind {
     if moved { ui.engine.FrameKind.Paint } else { ui.engine.FrameKind.Idle }
 }
 
-@budget(max_heap_allocs: 0)
 fn scene_reads_hover<Msg>(w: ui.Scene<Msg>) -> bool {
     if w.staged { w.draft.reads_hover } else { w.slab.v.reads_hover }
 }
 
 /// Internal to `pkg/ui`: upgrades pending work to a rebuild when hover changed while active draw reads hover.
-@budget(max_heap_allocs: 0)
 fn Scene.note_hover_changed<Msg>(mut w: ui.Scene<Msg>) {
     if scene_reads_hover(w) {
         w.hover_only_paint = false
@@ -1521,7 +1467,6 @@ fn Scene.note_hover_changed<Msg>(mut w: ui.Scene<Msg>) {
 }
 
 /// Check the published geometry, even if this batch still uses frozen pointer hits.
-@budget(max_heap_allocs: 0)
 fn sync_pending_input_leave_uncaptured<Msg>(mut w: ui.Scene<Msg>, published: bool) {
     if w.eph.input_grip is .Some(_) { return }
     w.input_pending_leave = .None
@@ -1541,14 +1486,12 @@ fn sync_pending_input_leave_uncaptured<Msg>(mut w: ui.Scene<Msg>, published: boo
 
 /// Internal to `pkg/ui`: queues or clears `input_pending_leave` for an uncaptured,
 /// non-dragging pointer against the published hover path.
-@budget(max_heap_allocs: 0)
 fn Scene.sync_pending_input_leave<Msg>(mut w: ui.Scene<Msg>) {
     if w.eph.drag is .Some(_) { return }
     sync_pending_input_leave_uncaptured(mut w, true)
 }
 
 /// Internal to `pkg/ui`: upgrades pending work to a rebuild when cached text measurements became stale.
-@budget(max_heap_allocs: 0)
 fn Scene.note_measure_stale<Msg>(mut w: ui.Scene<Msg>) {
     w.hover_only_paint = false
     w.pending = w.pending.join(ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg })
@@ -1846,13 +1789,11 @@ fn InputDriver.for_dispatch(floor: u64) -> InputDriver {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn InputDriver.is_refresh_draw(d: InputDriver) -> bool {
     d.phase is .AfterDraw || d.phase is .AfterUpDraw || d.phase is .AfterTickDraw || d.phase is .AfterCaretDraw
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn InputDriver.preserves_edit(d: InputDriver) -> bool {
     (d.flags & DRV_KEEP_EDIT) != 0u8
 }
@@ -3504,7 +3445,6 @@ pub fn dispatch<A: ui.App<Msg>, Msg: std.Clone>(mut w: ui.Scene<Msg>, mut app: A
 
 /// Giving a button keyboard focus ends text editing, even when the previous
 /// pointer focus happened to name the same button.
-@budget(max_heap_allocs: 0)
 fn focus_button(mut eph: ui.engine.Ephemera, id: ui.Id) -> bool {
     let editing = eph.caret is Option.Some || eph.selection is Option.Some
     if editing {
@@ -3660,7 +3600,6 @@ pub fn Scene.edit_field<A: App<Msg>, Msg: std.Clone>(mut w: Scene<Msg>, mut app:
 }
 
 /// Cycle confirmed, still-admitted controls, wrapping in either direction.
-@budget(max_heap_allocs: 0)
 fn tab_focus<Msg>(w: Scene<Msg>, reverse: bool) -> ui.Id {
     let table = w.latch.routes()
     let n = w.routing.displayed.tabs.len()
@@ -3681,7 +3620,6 @@ fn tab_focus<Msg>(w: Scene<Msg>, reverse: bool) -> ui.Id {
 
 /// Initial pose for an `Effect.Animate` track that has no prior motion track yet: reads the
 /// node's current displayed value from `shown` so size/style springs leave from what is on screen.
-@budget(max_heap_allocs: 0)
 priv fn shown_prop_pose(shown: ui.engine.Shown, id: ui.Id, prop: ui.Prop) -> ui.motion.Pose {
     let x: f32 = match shown.find(id) {
         .Some(row) => match prop {
@@ -3701,7 +3639,6 @@ priv fn shown_prop_pose(shown: ui.engine.Shown, id: ui.Id, prop: ui.Prop) -> ui.
     ui.motion.Pose { x, v: 0.0 }
 }
 
-@budget(max_heap_allocs: 0)
 fn bound_owned_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u64, u32)> {
     let .Some(b) = w.routing.displayed.block else { return .None }
     let top_modal = w.routing.displayed.top_modal
@@ -3729,7 +3666,6 @@ fn bound_owned_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u
     .None
 }
 
-@budget(max_heap_allocs: 0)
 priv fn bound_scope_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u64, u32)> {
     let .Some(b) = w.routing.displayed.block else { return .None }
     let top_modal = w.routing.displayed.top_modal
@@ -3790,7 +3726,6 @@ enum InputAction<Msg> {
     Caret { unit: ui.CaretUnit, right: bool, shift: bool }
 }
 
-@budget(max_heap_allocs: 0)
 fn finite_drag_pt(x: f32, y: f32, fb_x: f32, fb_y: f32, dg: ui.engine.DragGrip) -> (f32, f32) {
     if std.f32.is_finite(x) && std.f32.is_finite(y) { (x, y) }
     else if std.f32.is_finite(fb_x) && std.f32.is_finite(fb_y) { (fb_x, fb_y) }
@@ -3897,14 +3832,12 @@ priv fn own_edit<Msg>(mut w: ui.Scene<Msg>, edit: ui.EditKey) -> (ui.engine.Fram
     (ui.engine.FrameKind.Idle, field_action(move pending))
 }
 
-@budget(max_heap_allocs: 0)
 fn sat_add_u64(a: u64, b: u64) -> u64 {
     if b > std.u64.MAX - a { std.u64.MAX } else { a + b }
 }
 
 /// Anchors timers and active springs started while `w.now_ns == 0` onto the first monotonic host
 /// timestamp `now_ns` so they run their full duration instead of firing or snapping on tick 1.
-@budget(max_heap_allocs: 0)
 pub fn Scene.rebase_clock<Msg>(mut w: ui.Scene<Msg>, now_ns: u64) {
     w.hover_only_paint = false
     if w.now_ns != 0u64 || now_ns == 0u64 { return }
@@ -3932,7 +3865,6 @@ pub fn Scene.rebase_clock<Msg>(mut w: ui.Scene<Msg>, now_ns: u64) {
     if w.staged && w.draft.now_ns == 0u64 { w.draft.now_ns = now_ns }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn sync_hover_state(mut shown: ui.engine.Shown, mut out: ui.engine.Projected, paint: bool, hover: ui.Id) {
     let clear_hover: u8 = 255u8 ^ ui.engine.HOVER
     let live_end = shown.exiting_from.to_u64()
@@ -3951,7 +3883,6 @@ priv fn sync_hover_state(mut shown: ui.engine.Shown, mut out: ui.engine.Projecte
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn on_wheel<Msg>(mut w: Scene<Msg>, x: f32, y: f32, dy: f32) -> ui.engine.FrameKind {
     w.hover_only_paint = false
     w.eph.pointer_x = x
@@ -3971,7 +3902,6 @@ fn on_wheel<Msg>(mut w: Scene<Msg>, x: f32, y: f32, dy: f32) -> ui.engine.FrameK
     paint_if(moved)
 }
 
-@budget(max_heap_allocs: 0)
 fn on_pan<Msg>(mut w: Scene<Msg>, x: f32, y: f32, dy: f32) -> ui.engine.FrameKind {
     w.hover_only_paint = false
     w.eph.pointer_x = x

@@ -1,8 +1,9 @@
 /// The functions `ui` calls. Those that return 0 without looking are things Windows has no version of, or that are not written yet.
 namespace host
 
+@target(os: "windows")
 @export("blood_ui_capabilities")
-pub fn blood_ui_capabilities() -> u64 { 0 }
+pub fn blood_ui_capabilities() -> u64 { ui.CAP_TRIS | ui.CAP_EXTERNAL_TEX | ui.CAP_UI_SCALE | ui.CAP_LAYER_OVERLAY | ui.CAP_SCREEN_SHARE_PRIV }
 @target(os: "windows")
 @export("blood_ui_now_ns")
 pub fn blood_ui_now_ns() -> u64 {
@@ -31,6 +32,7 @@ pub fn blood_ui_close(host: u64) -> u64 {
         0
     } }
 }
+@target(os: "windows")
 @export("blood_ui_adopt")
 pub fn blood_ui_adopt(_host: u64) -> u64 { 0 }
 @target(os: "windows")
@@ -132,6 +134,7 @@ pub fn blood_ui_set_cursor(host: u64, kind: u32) -> u64 {
         1
     } }
 }
+@target(os: "windows")
 @export("blood_ui_set_overlay_hits")
 pub fn blood_ui_set_overlay_hits(_host: u64, _rects: [ui.engine.ClipRect], _blocking_len: u64) -> u64 { 0 }
 @target(os: "windows")
@@ -187,12 +190,61 @@ pub fn blood_ui_wait(wait_ms: u64) {
         pump()
     } }
 }
+@target(os: "windows")
 @export("blood_ui_present_frame")
-pub fn blood_ui_present_frame(_host: u64, _quads: [ui.engine.QuadInst], _tris: [ui.engine.TriInst], _icons: [ui.engine.IconRun], _runs: [ui.engine.TextRun], _text_bytes: [u8], _strokes: [ui.engine.StrokeInst], _images: [ui.engine.ImageInst], _clips: [ui.engine.ClipRect], _flags: u64, _sidebar_w_milli: u64) -> u64 { 0 }
+pub fn blood_ui_present_frame(host: u64, quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], icons: [ui.engine.IconRun], runs: [ui.engine.TextRun], text_bytes: [u8], strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst], clips: [ui.engine.ClipRect], flags: u64, sidebar_w_milli: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let shown = !s.headless && flags & 8 == 0
+        let active = flags & 1 != 0
+        if shown && s.hidden {
+            if !active { h.edit { mut s => s.animating = false } }
+            return 0
+        }
+        if flags & 8 == 0 {
+            let next = now() + FRAME
+            h.edit { mut s => if active && !s.animating { s.next_tick = next }; s.animating = active }
+        }
+        let _ = icons
+        let _ = runs
+        let _ = text_bytes
+        let have = std.num.min(clips.len(), MOST_CLIPS)
+        let side = sidebar_w_milli.to_f32() / 256.0
+        let all = arrange<ui.engine.QuadInst>(quads, MOST_QUADS - 1) { q => placed(q.flags, have) }
+        if side > 0.0 { all.put_first(backing(side, s.h.to_f32())) }
+        let us = h.present(Frame {
+            quads: move all
+            tris: arrange<ui.engine.TriInst>(tris, MOST_TRIS) { t => let m = std.simd.u32x4.to_array(t.meta); placed_by(m[0], m[1], have) }
+            images: arrange<ui.engine.ImageInst>(images, MOST_IMAGES) { i => placed(i.flags, have) }
+            strokes: arrange<ui.engine.StrokeInst>(strokes, MOST_STROKES) { k => let m = std.simd.u32x4.to_array(k.meta); placed_by(m[0], m[2], have) }
+            glyphs: Sorted { items: [], keys: [] }
+            clips: [clips[i].clone() for i in 0..have]
+            w: s.w, h: s.h, scale: s.full_scale(), shown: shown
+        })
+        h.count_frame(flags)
+        us
+    } }
+}
+@target(os: "windows")
 @export("blood_ui_gpu_fence")
-pub fn blood_ui_gpu_fence(_host: u64, _token: u64) -> u64 { 0 }
+pub fn blood_ui_gpu_fence(host: u64, token: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if s.gpu == 0 { return 0 }
+        let .Some(g) = h.take_gpu() else { return 0 }
+        let t = g.pending(token)
+        h.put_gpu(move g, false)
+        t
+    } }
+}
+@target(os: "windows")
 @export("blood_ui_font")
 pub fn blood_ui_font(_host: u64, _face: u64, _spec: [u8], _weight: u64) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_field_offsets")
 pub fn blood_ui_field_offsets(_host: u64, _text: [u8], _size_pt: f32, _face: u64, _bytes: [u64], mut _out: [f32]) -> u64 { 0 }
 @target(os: "windows")
@@ -215,20 +267,63 @@ pub fn blood_ui_clipboard_write(host: u64, text: [u8]) -> u64 {
         if s.window != 0 && write_clipboard(s.window, text_from(text)) { 1 } else { 0 }
     } }
 }
+@target(os: "windows")
 @export("blood_ui_measure_text")
 pub fn blood_ui_measure_text(_host: u64, _text: [u8], _size_pt: f32, _weight: u64, _family: [u8]) -> f32 { 0.0 }
+@target(os: "windows")
 @export("blood_ui_font_metrics")
 pub fn blood_ui_font_metrics(_host: u64, _size_pt: f32, _face: u64, mut _out: [f32]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_image")
-pub fn blood_ui_image(_host: u64, _id: u64, _rgba: [u8], _w: u64, _h: u64) -> u64 { 0 }
+pub fn blood_ui_image(host: u64, id: u64, rgba: [u8], w: u64, h_px: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let slot = if id == 0 { h.free_picture() } else { id }
+        let _ = s
+        if slot != 0 && slot <= PICTURES && rgba.len() >= w * h_px * 4 && h.upload(slot - 1, rgba, w, h_px, w * 4, RGBA) { slot } else { 0 }
+    } }
+}
+@target(os: "windows")
 @export("blood_ui_image_release")
-pub fn blood_ui_image_release(_host: u64, _id: u64) -> u64 { 0 }
+pub fn blood_ui_image_release(host: u64, id: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let _ = s
+        if id != 0 && id <= PICTURES && h.forget(id - 1) { 1 } else { 0 }
+    } }
+}
+@target(os: "windows")
 @export("blood_ui_screenshot")
-pub fn blood_ui_screenshot(_host: u64, _path: [u8]) -> u64 { 0 }
+pub fn blood_ui_screenshot(host: u64, path: [u8]) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let _ = s
+        if path.len() != 0 && h.save(text_from(path)) { 1 } else { 0 }
+    } }
+}
+@target(os: "windows")
 @export("blood_ui_read_pixels")
-pub fn blood_ui_read_pixels(_host: u64, mut _dst: [u8]) -> u64 { 0 }
+pub fn blood_ui_read_pixels(host: u64, mut dst: [u8]) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let _ = s
+        let (w, tall) = h.pixel_size()
+        if dst.len() == 0 { return w.to_u64() * 4_294_967_296 + tall.to_u64() }
+        h.pixels(mut dst)
+    } }
+}
+@target(os: "windows")
 @export("blood_ui_display_at_pointer")
 pub fn blood_ui_display_at_pointer(_host: u64, mut _out: [ui.DisplayMetrics]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_window_display")
 pub fn blood_ui_window_display(_host: u64, mut _out: [ui.DisplayMetrics]) -> u64 { 0 }
 @target(os: "windows")
@@ -256,18 +351,41 @@ pub fn blood_ui_ui_scale(host: u64) -> f32 {
         s.ui_scale
     } }
 }
+@target(os: "windows")
 @export("blood_ui_register_hotkey")
 pub fn blood_ui_register_hotkey(_host: u64, _id: u64, _key_code: u64, _mods: u64) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_unregister_hotkey")
 pub fn blood_ui_unregister_hotkey(_host: u64, _id: u64) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_set_glass")
 pub fn blood_ui_set_glass(_host: u64, _knobs: [ui.GlassKnobs]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_upload_external_pixels")
-pub fn blood_ui_upload_external_pixels(_host: u64, _slot: u64, _pixels: [u8], _w: u64, _h: u64, _row_bytes: u64, _order: u64) -> u64 { 0 }
+pub fn blood_ui_upload_external_pixels(host: u64, slot: u64, pixels: [u8], w: u64, h_px: u64, row_bytes: u64, order: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let _ = s
+        if slot != 0 && slot <= OUTSIDE && h.upload(PICTURES + slot - 1, pixels, w, h_px, std.num.max(row_bytes, w * 4), if order == 1 { BGRA } else { RGBA }) { 1 } else { 0 }
+    } }
+}
+@target(os: "windows")
 @export("blood_ui_clear_external_texture")
-pub fn blood_ui_clear_external_texture(_host: u64, _slot: u64) -> u64 { 0 }
+pub fn blood_ui_clear_external_texture(host: u64, slot: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let _ = s
+        if slot != 0 && slot <= OUTSIDE && h.forget(PICTURES + slot - 1) { 1 } else { 0 }
+    } }
+}
+@target(os: "windows")
 @export("blood_ui_evict_icon")
 pub fn blood_ui_evict_icon(_host: u64, _key: [u8]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_haptic")
 pub fn blood_ui_haptic(_host: u64, _kind: u64) -> u64 { 0 }
 @target(os: "windows")
@@ -280,6 +398,7 @@ pub fn blood_ui_set_screen_share_private(host: u64, hidden: u64) -> u64 {
         if hidden > 1 { 0 } else if s.window == 0 || Win.hide_from_capture(s.window, if hidden == 1 { 0x11 } else { 0 }) != 0 { 1 } else { 0 }
     } }
 }
+@target(os: "windows")
 @export("blood_ui_set_dock_icon_visible")
 pub fn blood_ui_set_dock_icon_visible(_host: u64, _visible: u64) -> u64 { 0 }
 @target(os: "windows")
@@ -292,34 +411,49 @@ pub fn blood_ui_panel_has_key_focus(host: u64) -> u64 {
         if s.window == 0 || !s.panel || s.hidden || Win.foreground() == s.window { 1 } else { 0 }
     } }
 }
+@target(os: "windows")
 @export("blood_ui_panel_origin")
 pub fn blood_ui_panel_origin(_host: u64, mut _xy_out: [f32]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_set_panel_origin")
 pub fn blood_ui_set_panel_origin(_host: u64, _x: f32, _y: f32) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_hide_to_app")
 pub fn blood_ui_hide_to_app(_host: u64, _target_pid: i32) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_launch_prev_pid")
 pub fn blood_ui_launch_prev_pid(_host: u64) -> i32 { 0 }
+@target(os: "windows")
 @export("blood_ui_reload_shaders")
 pub fn blood_ui_reload_shaders(_host: u64, _msl: [u8]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_shader_reload_status")
 pub fn blood_ui_shader_reload_status(_host: u64, mut _msg_out: [u8]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_a11y_update")
 pub fn blood_ui_a11y_update(_host: u64, _nodes: [ui.engine.A11yNode], _removed: [u64], _text_bytes: [u8], _focus_id: u64, _focus_changed: u64) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_a11y_announce")
 pub fn blood_ui_a11y_announce(_host: u64, _text: [u8], _polite: u64) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_set_ime_cursor")
 pub fn blood_ui_set_ime_cursor(_host: u64, _cursor: [ui.ImeCursor]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_ime_preedit")
 pub fn blood_ui_ime_preedit(_host: u64, mut _out: [u8]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_ime_commit")
 pub fn blood_ui_ime_commit(_host: u64, mut _out: [u8]) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_watch_fd")
 pub fn blood_ui_watch_fd(_host: u64, _fd: i32, _event_kind: u32) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_rearm_fd")
 pub fn blood_ui_rearm_fd(_watch: u64) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_unwatch_fd")
 pub fn blood_ui_unwatch_fd(_watch: u64) -> u64 { 0 }
+@target(os: "windows")
 @export("blood_ui_font_features")
 pub fn blood_ui_font_features(_host: u64, _face: u64, _features: [u8]) -> u64 { 0 }
 

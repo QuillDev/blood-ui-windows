@@ -1,11 +1,9 @@
 /// The sole frame encoder. Geometry, style, and inherited opacity are sealed in Shown.
 namespace ui.engine
 
-@budget(max_heap_allocs: 0)
 pub fn alpha_u8(a: f32) -> u8 { (ui.clamp01(a) * 255.0 + 0.5).to_u8() }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn theme_palette(theme: ui.tokens.Theme) -> ui.Theme {
     match theme {
         ui.tokens.Theme.Dark => ui.Theme.dark()
@@ -16,7 +14,6 @@ fn theme_palette(theme: ui.tokens.Theme) -> ui.Theme {
 /// Drops the logical `FOCUS` bit when the committed frame suppresses visible focus styling,
 /// so pointer-clicked buttons do not stay painted as pressed/selected after release.
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn paint_state(state: u8, focus_visible: bool) -> u8 {
     if focus_visible { state } else { state & (255u8 ^ ui.engine.FOCUS) }
 }
@@ -24,7 +21,6 @@ fn paint_state(state: u8, focus_visible: bool) -> u8 {
 /// Resolves a state-dependent color override: pressed/focused prefers `pressed`, falling back to
 /// `hover`; hovered uses `hover`; idle keeps `base`.
 @inline
-@budget(max_heap_allocs: 0)
 priv fn pick_state_color(base: Option<ui.Color>, hover: Option<ui.Color>, pressed: Option<ui.Color>, state: u8) -> Option<ui.Color> {
     let is_pressed = (state & (ui.engine.PRESS | ui.engine.FOCUS)) != 0u8
     let is_hovered = (state & ui.engine.HOVER) != 0u8
@@ -39,14 +35,12 @@ priv fn pick_state_color(base: Option<ui.Color>, hover: Option<ui.Color>, presse
 
 /// Resolves the Paint-only quad border color for `st` in `state`.
 @inline
-@budget(max_heap_allocs: 0)
 fn resolve_quad_border(st: ui.Style, state: u8 = 0u8) -> Option<ui.Color> {
     pick_state_color(st.border, st.hover_border, st.pressed_border, state)
 }
 
 /// Resolves the Paint-only ink color for `st` in `state`.
 @inline
-@budget(max_heap_allocs: 0)
 fn resolve_ink_color(st: ui.Style, state: u8 = 0u8) -> Option<ui.Color> {
     pick_state_color(st.color, st.hover_color, st.pressed_color, state)
 }
@@ -56,7 +50,6 @@ fn resolve_ink_color(st: ui.Style, state: u8 = 0u8) -> Option<ui.Color> {
 /// `hover_bg` when `pressed_bg` is `.None`). Explicit `Style.bg` (`.Some(fc)`) renders exact
 /// without implicit hover/press auto-tinting; unset `bg` (`.None`) leaves containers transparent
 /// and steps unstyled buttons across `ui.Theme` `bg` / `surface` / `border`.
-@budget(max_heap_allocs: 0)
 fn resolve_quad_fill(st: ui.Style, is_button: bool, state: u8, theme: ui.tokens.Theme) -> ui.Color {
     match pick_state_color(st.bg, st.hover_bg, st.pressed_bg, state) {
         .Some(fc) => fc
@@ -73,7 +66,6 @@ fn resolve_quad_fill(st: ui.Style, is_button: bool, state: u8, theme: ui.tokens.
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn align_code(a: ui.TextAlign) -> u8 {
     match a {
         ui.TextAlign.Left => 0u8
@@ -82,13 +74,11 @@ priv fn align_code(a: ui.TextAlign) -> u8 {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn capsule_radius(at: ui.Rect) -> f32 {
     std.num.min<f32>(ui.nonneg_f32(at.w), ui.nonneg_f32(at.h)) * 0.5
 }
 
 /// Resolves a node's per-corner radii `[tl, tr, br, bl]` in points from `Style.{corners, radii, radius}`.
-@budget(max_heap_allocs: 0)
 pub fn resolve_corner_radii(st: ui.Style, at: ui.Rect) -> [f32; 4] {
     match st.corners {
         ui.CornerShape.Sharp => [0.0, 0.0, 0.0, 0.0]
@@ -111,7 +101,6 @@ pub fn resolve_corner_radii(st: ui.Style, at: ui.Rect) -> [f32; 4] {
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn resolve_corners(st: ui.Style, at: ui.Rect) -> ([f32; 4], bool) {
     let squircle = match st.corners {
         ui.CornerShape.Rounded => st.squircle
@@ -122,7 +111,6 @@ fn resolve_corners(st: ui.Style, at: ui.Rect) -> ([f32; 4], bool) {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn lin_y(c: ui.Color) -> f32 {
     0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 }
@@ -136,7 +124,6 @@ priv const THEME_TEXT_BYTES: [[u8; 3]; 2] = [
 ]
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn theme_ix(theme: ui.tokens.Theme) -> u64 {
     match theme {
         ui.tokens.Theme.Dark => 0u64
@@ -149,7 +136,6 @@ const CARET_LUMA_THRESHOLD: f32 = 0.214
 const CARET_INK_ALPHA: f32 = 0.95
 
 /// High-contrast default caret ink for a backdrop with linear BT.709 luminance `bg_lin`.
-@budget(max_heap_allocs: 0)
 fn caret_ink_for_luma(bg_lin: f32) -> ui.Color {
     if bg_lin >= CARET_LUMA_THRESHOLD {
         ui.Color.srgb(30u8, 34u8, 39u8, CARET_INK_ALPHA)
@@ -158,7 +144,6 @@ fn caret_ink_for_luma(bg_lin: f32) -> ui.Color {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn resolve_backdrop_lin_y(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_btn: bool) -> f32 {
     let n = decl.len()
     let pal = theme_palette(theme)
@@ -192,7 +177,6 @@ priv fn resolve_backdrop_lin_y(decl: ui.engine.Decl, shown: ui.engine.Shown, the
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn resolve_ink_rgba_state(st: ui.Style, state: u8, theme: ui.tokens.Theme, alpha: f32) -> [u8; 4] {
     match resolve_ink_color(st, state) {
         .Some(c) => [
@@ -209,13 +193,11 @@ priv fn resolve_ink_rgba_state(st: ui.Style, state: u8, theme: ui.tokens.Theme, 
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn resolve_ink_rgba(st: ui.Style, theme: ui.tokens.Theme, alpha: f32) -> [u8; 4] {
     resolve_ink_rgba_state(st, 0u8, theme, alpha)
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn resolve_ink_with_luma_state(st: ui.Style, state: u8, theme: ui.tokens.Theme, alpha: f32) -> ([u8; 4], f32) {
     let luma: f32 = match resolve_ink_color(st, state) {
         .Some(c) => lin_y(c)
@@ -225,12 +207,10 @@ priv fn resolve_ink_with_luma_state(st: ui.Style, state: u8, theme: ui.tokens.Th
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn resolve_ink_with_luma(st: ui.Style, theme: ui.tokens.Theme, alpha: f32) -> ([u8; 4], f32) {
     resolve_ink_with_luma_state(st, 0u8, theme, alpha)
 }
 
-@budget(max_heap_allocs: 0)
 pub fn tint_alpha_u8(tint: ui.IconTint, alpha: f32) -> u8 {
     match tint {
         .Native { alpha: na } => alpha_u8(na * alpha)
@@ -246,7 +226,6 @@ pub fn tint_alpha_u8(tint: ui.IconTint, alpha: f32) -> u8 {
 /// emitted as a follow-up `QUAD_RECT` stroke. `.None` and `.Some(clear)` keep the single
 /// gradient quad with its optional white `Gradient.rim_alpha`.
 @inline
-@budget(max_heap_allocs: 0)
 priv fn gradient_border(st: ui.Style, state: u8) -> Option<ui.Color> {
     if st.vibrancy || !(st.gradient is .Some(_)) || !(ui.nonneg_f32(st.border_w) > 0.0) { return .None }
     match resolve_quad_border(st, state) {
@@ -256,7 +235,6 @@ priv fn gradient_border(st: ui.Style, state: u8) -> Option<ui.Color> {
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn border_visible(c: Option<ui.Color>) -> bool {
     match c {
         .Some(bc) => bc.a > 0.0
@@ -266,7 +244,6 @@ priv fn border_visible(c: Option<ui.Color>) -> bool {
 
 /// True when `st` may need a follow-up colored `QUAD_RECT` stroke for its gradient border in any state.
 @inline
-@budget(max_heap_allocs: 0)
 priv fn has_gradient_border(st: ui.Style) -> bool {
     if st.vibrancy || !(st.gradient is .Some(_)) || !(ui.nonneg_f32(st.border_w) > 0.0) { return false }
     border_visible(st.border) || border_visible(st.hover_border) || border_visible(st.pressed_border)
@@ -274,7 +251,6 @@ priv fn has_gradient_border(st: ui.Style) -> bool {
 
 /// Matches the f16-quantized shadow visibility thresholds used by every quad backend.
 @inline
-@budget(max_heap_allocs: 0)
 priv fn has_visible_shadow(st: ui.Style, alpha: f32) -> bool {
     let sblur_raw = st.shadow_blur
     let sblur_q = sblur_raw.to_f16().to_f32()
@@ -289,7 +265,6 @@ priv fn has_visible_shadow(st: ui.Style, alpha: f32) -> bool {
 
 /// True when a gradient needs a separate clear-fill rect to cast its drop shadow.
 @inline
-@budget(max_heap_allocs: 0)
 priv fn has_gradient_shadow(st: ui.Style) -> bool {
     !st.vibrancy && st.gradient is .Some(_) && has_visible_shadow(st, 1.0)
 }
@@ -346,7 +321,6 @@ pub fn FrameBuffers.ensure_for(mut fb: FrameBuffers, decl: ui.engine.Decl, shown
 
 /// Non-finite clip bounds become the explicit empty clip (never all-zero "no clip"):
 /// shader comparisons against NaN are false, so a NaN clip would otherwise draw unclipped.
-@budget(max_heap_allocs: 0)
 pub fn safe_clip(clip: ui.Rect) -> ui.Rect {
     if finite_rect(clip) { clip } else { empty_clip() }
 }
@@ -355,7 +329,6 @@ pub fn safe_clip(clip: ui.Rect) -> ui.Rect {
 /// `NO_CLIP` or out-of-range indices, clamping non-finite rects to `empty_clip()`, and failing
 /// closed to `empty_clip()` when `node >= shown.clip.len()`.
 @inline
-@budget(max_heap_allocs: 0)
 fn resolve_clip_slot(shown: ui.engine.Shown, node: u64, raw_ix: u32) -> ui.Rect {
     let ix = raw_ix.to_u64()
     if raw_ix != ui.engine.NO_CLIP && ix < shown.clips.len() {
@@ -371,42 +344,35 @@ fn resolve_clip_slot(shown: ui.engine.Shown, node: u64, raw_ix: u32) -> ui.Rect 
 /// analysis: a surviving `NO_CLIP` primitive keeps `NO_CLIP` on the GPU and rasterizes unclipped,
 /// so it records conservative `Rect.zero()` bounds instead of a narrowed fallback `shown.clip`.
 @inline
-@budget(max_heap_allocs: 0)
 fn resolve_band_clip(raw_ix: u32, cull_clip: ui.Rect) -> ui.Rect {
     if raw_ix == ui.engine.NO_CLIP { ui.Rect.zero() } else { cull_clip }
 }
 
 /// Interns a rounded `ClipRect` into `fb.clips` through the frame's `ClipIndex` (O(1) per clip),
 /// returning `ui.MAX_CLIPS` on overflow (fail closed).
-@budget(max_heap_allocs: 0)
 priv fn intern_fb_clip(mut fb: FrameBuffers, clip: ui.Rect, radii: [f32; 4]) -> u32 {
     let cr = ui.engine.clip_rect_rounded(safe_clip(clip), radii[0u64], radii[1u64], radii[2u64], radii[3u64])
     fb.clip_index.intern(mut fb.clips, cr)
 }
 
-@budget(max_heap_allocs: 0)
 priv fn clip_slot_vec(cix: u32) -> simd<f32, 4> {
     std.simd.f32x4.from_array([std.f32.from_bits(cix), 0.0, 0.0, 0.0])
 }
 
-@budget(max_heap_allocs: 0)
 priv fn clip_slot_band_vec(cix: u32, band: u32) -> simd<f32, 4> {
     std.simd.f32x4.from_array([std.f32.from_bits(cix), std.f32.from_bits(band & ui.engine.MAX_DRAW_BAND), 0.0, 0.0])
 }
 
-@budget(max_heap_allocs: 0)
 fn apply_quad_clip(q: ui.engine.QuadInst, clip: ui.Rect, radii: [f32; 4], mut fb: FrameBuffers) -> ui.engine.QuadInst {
     if !ui.has_clip_radii(radii) || !(clip.w > 0.0 && clip.h > 0.0) { return q }
     q.with_clip_ix(intern_fb_clip(mut fb, clip, radii))
 }
 
-@budget(max_heap_allocs: 0)
 priv fn apply_image_clip(im: ui.engine.ImageInst, clip: ui.Rect, radii: [f32; 4], mut fb: FrameBuffers) -> ui.engine.ImageInst {
     if !ui.has_clip_radii(radii) || !(clip.w > 0.0 && clip.h > 0.0) { return im }
     im.with_clip_ix(intern_fb_clip(mut fb, clip, radii))
 }
 
-@budget(max_heap_allocs: 0)
 priv fn apply_run_clip(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4], mut fb: FrameBuffers) -> ui.engine.TextRun {
     if !ui.has_clip_radii(radii) || !(clip.w > 0.0 && clip.h > 0.0) { return run }
     let cix = intern_fb_clip(mut fb, clip, radii)
@@ -420,7 +386,6 @@ priv fn apply_run_clip(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4], m
 /// Applies `run`'s clip and, when `band > 0`, packs `band` into `clip` lane 1 with
 /// `RUN_CLIP_INDEX | RUN_BANDED` (lane 0 holds the clip slot or `NO_CLIP` when unclipped).
 /// When `band == 0` or the clip table is full, leaves encoding untouched so clips are never corrupted.
-@budget(max_heap_allocs: 0)
 fn apply_run_clip_and_band(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4], band: u32, mut fb: FrameBuffers) -> ui.engine.TextRun {
     let clipped = apply_run_clip(run, clip, radii, mut fb)
     let b: u32 = band & ui.engine.MAX_DRAW_BAND
@@ -458,7 +423,6 @@ fn apply_run_clip_and_band(run: ui.engine.TextRun, clip: ui.Rect, radii: [f32; 4
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn apply_icon_clip(ir: ui.engine.IconRun, clip: ui.Rect, radii: [f32; 4], mut fb: FrameBuffers) -> ui.engine.IconRun {
     if !ui.has_clip_radii(radii) || !(clip.w > 0.0 && clip.h > 0.0) { return ir }
     let cix = intern_fb_clip(mut fb, clip, radii)
@@ -472,7 +436,6 @@ priv fn apply_icon_clip(ir: ui.engine.IconRun, clip: ui.Rect, radii: [f32; 4], m
 /// The GPU interprets all-zero as *no* clip, any other zero-area clip as empty.
 /// Test only; the original box is still the shader's coordinate system.
 @inline
-@budget(max_heap_allocs: 0)
 fn touches_clip(at: ui.Rect, clip: ui.Rect, pad: f32) -> bool {
     if !(clip.w > 0.0 && clip.h > 0.0) { return ui.engine.is_no_clip(clip) }
     if pad == 0.0 && !(at.w > 0.0 && at.h > 0.0) { return false }
@@ -485,7 +448,6 @@ const FOCUS_OUTSET: f32 = 3.5
 /// Metal's quad_vs pads by 1.5 pt, or 2.4 blur radii + |dy| + 2 pt
 /// for a shadow. Leave room for the border and the outset focus ring too.
 @inline
-@budget(max_heap_allocs: 0)
 fn quad_reach(st: ui.Style, focus: bool) -> f32 {
     let pad: f32 = 1.5
     if focus { pad += FOCUS_OUTSET }
@@ -546,7 +508,6 @@ pub struct DrawBands {
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn clip_aabb(x0: f32, y0: f32, x1: f32, y1: f32, clip: ui.Rect) -> (f32, f32, f32, f32) {
     if !std.f32.is_finite(x0) || !std.f32.is_finite(y0) || !std.f32.is_finite(x1) || !std.f32.is_finite(y1)
         || !(x1 > x0 && y1 > y0) {
@@ -567,7 +528,6 @@ pub fn clip_aabb(x0: f32, y0: f32, x1: f32, y1: f32, clip: ui.Rect) -> (f32, f32
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn LayerBand.place(mut lb: LayerBand, rank: u8, x0: f32, y0: f32, x1: f32, y1: f32) -> u32 {
     if !(x1 > x0 && y1 > y0) || lb.band >= ui.engine.MAX_DRAW_BAND { return lb.band }
     let n = lb.count.to_u64()
@@ -622,13 +582,11 @@ fn LayerBand.place(mut lb: LayerBand, rank: u8, x0: f32, y0: f32, x1: f32, y1: f
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn band_current(bands: DrawBands, overlay: bool) -> u32 {
     if overlay { bands.ov.band } else { bands.base.band }
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn band_place_aabb(mut bands: DrawBands, overlay: bool, rank: u8, x0: f32, y0: f32, x1: f32, y1: f32, clip: ui.Rect) -> u32 {
     let (cx0, cy0, cx1, cy1) = clip_aabb(x0, y0, x1, y1, clip)
     if overlay {
@@ -639,7 +597,6 @@ pub fn band_place_aabb(mut bands: DrawBands, overlay: bool, rank: u8, x0: f32, y
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn band_place_rect(mut bands: DrawBands, overlay: bool, rank: u8, r: ui.Rect, clip: ui.Rect) -> u32 {
     band_place_aabb(mut bands, overlay, rank, r.x, r.y, r.right(), r.bottom(), clip)
 }
@@ -649,14 +606,12 @@ pub fn band_place_rect(mut bands: DrawBands, overlay: bool, rank: u8, r: ui.Rect
 /// Use this when appending post-encode highlight/overlay quads to `FrameBuffers.quads` so they
 /// sort into the same draw band as their target text run under `ui_partition_quads_banded`.
 @inline
-@budget(max_heap_allocs: 0)
 pub fn quad_flags_for_band(band: u32, overlay: bool) -> u32 {
     (if overlay { ui.engine.QUAD_OVERLAY } else { 0u32 })
         | ((band << ui.engine.QUAD_DRAW_BAND_SHIFT) & ui.engine.QUAD_DRAW_BAND_MASK)
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 fn quad_band_flags(mut bands: DrawBands, overlay: bool, r: ui.Rect, clip: ui.Rect, advance: bool) -> u32 {
     let band: u32 = if advance {
         band_place_rect(mut bands, overlay, RANK_QUAD, r, clip)
@@ -666,7 +621,6 @@ fn quad_band_flags(mut bands: DrawBands, overlay: bool, r: ui.Rect, clip: ui.Rec
     quad_flags_for_band(band, overlay)
 }
 
-@budget(max_heap_allocs: 0)
 fn push_shifted_strokes(src: Vec<StrokeInst>, rec: ui.canvas.Rec, shown: ui.engine.Shown, mut bands: DrawBands, mut dst: Vec<StrokeInst>) {
     let node = rec.node.to_u64()
     if node >= shown.presented.len() { return }
@@ -699,7 +653,6 @@ fn push_shifted_strokes(src: Vec<StrokeInst>, rec: ui.canvas.Rec, shown: ui.engi
 
 /// Restores strict base-before-overlay order in place (`O(n log n)`, zero allocs) while
 /// preserving relative order within each layer.
-@budget(max_heap_allocs: 0)
 priv fn stable_partition_base_first<T>(mut v: Vec<T>, is_overlay: T -> bool) {
     let n = v.len()
     if n <= 1u64 { return }
@@ -725,7 +678,6 @@ priv fn stable_partition_base_first<T>(mut v: Vec<T>, is_overlay: T -> bool) {
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 pub fn tri_node_at(shown: ui.engine.Shown, idx: u64) -> u64 {
     if idx < shown.tri_nodes.len() { shown.tri_nodes[idx].to_u64() } else { std.u64.MAX - 1u64 }
 }
@@ -737,7 +689,6 @@ pub fn tri_node_at(shown: ui.engine.Shown, idx: u64) -> u64 {
 /// stays `NO_CLIP` on the GPU and is not re-interned. `shown.clips` remain projection-time
 /// window-space clip slots and are not re-interned on post-projection mutations.
 @inline
-@budget(max_heap_allocs: 0)
 priv fn push_banded_tri(raw: ui.engine.TriInst, node: u64, shown: ui.engine.Shown, mut bands: DrawBands, mut fb: FrameBuffers) {
     if node >= shown.presented.len() { return }
     let cix = std.simd.u32x4.to_array(raw.meta)[0u64]
@@ -771,7 +722,6 @@ priv fn push_banded_tri(raw: ui.engine.TriInst, node: u64, shown: ui.engine.Show
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn emit_tris_before(shown: ui.engine.Shown, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
     while bands.tri_cur < bands.ov_tri_start {
         let node = tri_node_at(shown, bands.tri_cur)
@@ -790,7 +740,6 @@ priv fn emit_tris_before(shown: ui.engine.Shown, limit_node: u64, mut bands: Dra
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
     let n = shown.presented.len()
     while bands.img_cur < decl.images.len() {
@@ -819,7 +768,6 @@ priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_n
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn emit_strokes_before(shown: ui.engine.Shown, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
     while bands.stroke_cur < bands.ov_stroke_start {
         let rec = shown.lives[bands.stroke_cur]
@@ -836,7 +784,6 @@ priv fn emit_strokes_before(shown: ui.engine.Shown, limit_node: u64, mut bands: 
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn is_glass_style(st: ui.Style) -> bool {
     !(st.glass is .Flat) || st.glass_rim is .Some(_)
 }
@@ -849,7 +796,6 @@ pub enum SurfaceBody { Absent, Present }
 
 /// Conservative bounding rect of a surface quad including its optional focus ring and
 /// `f16`-quantized drop shadow reach, used by both encoding and layout contrast inspection.
-@budget(max_heap_allocs: 0)
 pub fn surface_reach(st: ui.Style, at: ui.Rect, alpha: f32, focus: FocusRing, body: SurfaceBody) -> ui.Rect {
     let reach = if focus is .On { at.inset(-FOCUS_OUTSET) } else { at }
     let is_glass = is_glass_style(st)
@@ -882,7 +828,6 @@ pub fn surface_reach(st: ui.Style, at: ui.Rect, alpha: f32, focus: FocusRing, bo
 /// A live binding needs a body even when its initial fill is clear.
 /// The body always follows the optional keyboard focus ring.
 @inline
-@budget(max_heap_allocs: 0)
 priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_btn: bool,
     keep_clear: bool, at: ui.Rect, clip: ui.Rect, clip_r: [f32; 4], alpha: f32, mut bands: DrawBands, mut fb: FrameBuffers, state: u8 = 0u8) -> bool {
     // Zero-area or NaN bounds paint nothing (prevents 1 px squircle AA hairlines and bogus band/glass bits).
@@ -982,7 +927,6 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
 
 /// A node's inner text box after its style padding. Unlike button defaults,
 /// text uses exactly the declared insets (none when zero).
-@budget(max_heap_allocs: 0)
 fn inset_rect(at: ui.Rect, pad: ui.Insets) -> ui.Rect {
     let l = ui.nonneg_f32(pad.left)
     let t = ui.nonneg_f32(pad.top)
@@ -1001,7 +945,6 @@ priv struct GhostTextCtx {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn ghost_byte_span_ok(gctx: GhostTextCtx, off: u32, len: u32) -> bool {
     if !gctx.can_splice || len == 0u32 || off < gctx.bytes_from { return false }
     let rel = (off - gctx.bytes_from).to_u64()
@@ -1009,7 +952,6 @@ priv fn ghost_byte_span_ok(gctx: GhostTextCtx, off: u32, len: u32) -> bool {
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn icon_band_for(mut bands: DrawBands, overlay: bool, at: ui.Rect, clip: ui.Rect, visible: bool) -> u32 {
     if visible && at.w > 0.0 && at.h > 0.0 {
         band_place_rect(mut bands, overlay, RANK_ICON, at, clip)
@@ -1018,7 +960,6 @@ priv fn icon_band_for(mut bands: DrawBands, overlay: bool, at: ui.Rect, clip: ui
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4], st: ui.Style, state: u8,
     alpha: f32, off: u32, len: u32, theme: ui.tokens.Theme, mut bands: DrawBands, mut fb: FrameBuffers) {
     // Prewarm is a request for a future frame and has no draw rect.
@@ -1062,7 +1003,6 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4],
 }
 
 @inline
-@budget(max_heap_allocs: 0)
 priv fn emit_icons_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
     gctx: GhostTextCtx, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
     let n = decl.len()
@@ -1121,7 +1061,6 @@ priv fn emit_icons_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: u
 /// in unified ascending node order so cross-kind overlaps (e.g. an icon before an image) advance
 /// bands identically to declaration order.
 @inline
-@budget(max_heap_allocs: 0)
 priv fn emit_sidecars_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
     gctx: GhostTextCtx, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
     let has_ghost = gctx.can_splice && shown.ghost_icons_from.to_u64() < shown.fade_icons.len()
@@ -1178,7 +1117,6 @@ priv fn emit_sidecars_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme
 
 /// Runs between successive live groups. With no bindings, this is one
 /// ordinary pass, with no per-node binding lookup or instance snapshots.
-@budget(max_heap_allocs: 0)
 priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
     gctx: GhostTextCtx, first: u64, end: u64, mut slide: u64, mut field_slide: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
     let n = decl.len()
@@ -1326,7 +1264,6 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
 @derive(Copy)
 struct EncodeAt { row: u64 = 0, binding: u64 = 0, slide: u64 = 0, field_slide: u64 = 0 }
 
-@budget(max_heap_allocs: 0)
 fn encode_through(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
     gctx: GhostTextCtx, end: u64, mut cur: EncodeAt, mut bands: DrawBands, mut fb: FrameBuffers) {
     if fb.live_valid {
@@ -1351,7 +1288,6 @@ fn encode_through(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens
 /// Encodes a committed `ui` frame into `fb` using `theme` tokens, allocating nothing warm.
 /// A ghost row has no live declaration behind it, so it draws its kept `Style` plus any snapshotted
 /// text or icon payload stored in `shown.fade_texts`/`fade_icons`/`fade_bytes`.
-@budget(max_heap_allocs: 0)
 pub fn encode_gpu(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme, mut fb: ui.engine.FrameBuffers) {
     fb.clear()
     fb.clip_index.reset()

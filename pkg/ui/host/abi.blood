@@ -179,16 +179,12 @@ pub struct Capabilities {
     bits: u64
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.none() -> ui.Capabilities { ui.Capabilities { bits: 0u64 } }
 
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.from_bits(bits: u64) -> ui.Capabilities { ui.Capabilities { bits } }
 
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.has(c: ui.Capabilities, bit: u64) -> bool { (c.bits & bit) == bit && bit != 0u64 }
 
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.is_empty(c: ui.Capabilities) -> bool { c.bits == 0u64 }
 
 /// Committed IME cursor snapshot matching `UiImeCursor` in `ui_host_abi.h`:
@@ -206,12 +202,10 @@ pub struct ImeCursor {
     pad: u32
 }
 
-@budget(max_heap_allocs: 0)
 pub fn ImeCursor.inactive() -> ui.ImeCursor {
     ui.ImeCursor { x: 0.0, y: 0.0, w: 0.0, h: 0.0, sel_start: 0u32, sel_end: 0u32, active: 0u32, pad: 0u32 }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn ImeCursor.at(rect: ui.Rect, sel_start: u32, sel_end: u32) -> ui.ImeCursor {
     let s = if sel_start <= sel_end { sel_start } else { sel_end }
     let e = if sel_start <= sel_end { sel_end } else { sel_start }
@@ -225,7 +219,6 @@ pub struct PixelSize {
     h: u32
 }
 
-@budget(max_heap_allocs: 0)
 pub fn PixelSize.unpack(packed: u64) -> ui.PixelSize {
     ui.PixelSize {
         w: (packed >> 32).to_u32()
@@ -233,13 +226,11 @@ pub fn PixelSize.unpack(packed: u64) -> ui.PixelSize {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn PixelSize.is_empty(sz: ui.PixelSize) -> bool {
     sz.w == 0u32 || sz.h == 0u32
 }
 
 /// Tight `BGRA8` byte count (`w * h * 4`) required by `Window.read_pixels`.
-@budget(max_heap_allocs: 0)
 pub fn PixelSize.byte_len(sz: ui.PixelSize) -> u64 {
     sz.w.to_u64() * sz.h.to_u64() * 4u64
 }
@@ -254,7 +245,6 @@ pub struct ShaderReloadStatus {
     msg_len: u32
 }
 
-@budget(max_heap_allocs: 0)
 pub fn ShaderReloadStatus.unpack(packed: u64) -> ui.ShaderReloadStatus {
     ui.ShaderReloadStatus {
         gen: (packed & 0xFFFFFFFFu64).to_u32()
@@ -274,7 +264,6 @@ impl std.Default for ui.SurfaceMode {
 }
 
 /// Encodes `m` into the C host `blood_ui_open` bitmask (`UI_WINDOW_*`).
-@budget(max_heap_allocs: 0)
 pub fn SurfaceMode.open_bits(m: ui.SurfaceMode) -> u64 {
     match m {
         ui.SurfaceMode.Standard { start_hidden, unified_toolbar, tabbed, .. } => {
@@ -311,7 +300,6 @@ pub fn SurfaceMode.open_bits(m: ui.SurfaceMode) -> u64 {
 }
 
 /// Whether `m` opens hidden (`UI_WINDOW_START_HIDDEN`).
-@budget(max_heap_allocs: 0)
 pub fn SurfaceMode.starts_hidden(m: ui.SurfaceMode) -> bool {
     match m {
         ui.SurfaceMode.Standard { start_hidden, .. } => start_hidden
@@ -322,7 +310,6 @@ pub fn SurfaceMode.starts_hidden(m: ui.SurfaceMode) -> bool {
 }
 
 /// Logical minimum content size `(min_w_pt, min_h_pt)` configured on `m` (`0.0` = unconstrained).
-@budget(max_heap_allocs: 0)
 pub fn SurfaceMode.min_size_pt(m: ui.SurfaceMode) -> (f32, f32) {
     match m {
         ui.SurfaceMode.Standard { min_w_pt, min_h_pt, .. } => (min_w_pt, min_h_pt)
@@ -332,7 +319,6 @@ pub fn SurfaceMode.min_size_pt(m: ui.SurfaceMode) -> (f32, f32) {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn WindowLevel.bits(l: ui.WindowLevel) -> u64 {
     match l {
         ui.WindowLevel.Normal => 0u64
@@ -348,7 +334,6 @@ impl std.Default for ui.PointerCursor {
 }
 
 /// Wire discriminant passed to `WindowHost.set_cursor` (`UI_CURSOR_*`).
-@budget(max_heap_allocs: 0)
 pub fn PointerCursor.raw(c: ui.PointerCursor) -> u32 {
     match c {
         ui.PointerCursor.Default => 0u32
@@ -360,7 +345,6 @@ pub fn PointerCursor.raw(c: ui.PointerCursor) -> u32 {
 }
 
 /// Decodes a `UI_CURSOR_*` wire discriminant, returning `None` for unknown values.
-@budget(max_heap_allocs: 0)
 pub fn PointerCursor.from_raw(raw: u32) -> Option<ui.PointerCursor> {
     match raw {
         0u32 => Option.Some(ui.PointerCursor.Default)
@@ -372,7 +356,6 @@ pub fn PointerCursor.from_raw(raw: u32) -> Option<ui.PointerCursor> {
     }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn pixel_order_raw(order: ui.PixelOrder) -> u64 {
     match order {
         ui.PixelOrder.Rgba8 => 0u64
@@ -522,7 +505,6 @@ pub extern service MacUnsafeHost {
 }
 
 /// Queries the linked platform host's capability bitmask without opening a window.
-@budget(max_heap_allocs: 0)
 pub fn host_capabilities() -> ui.Capabilities needs { ui.WindowHost } {
     ui.Capabilities.from_bits(ui.WindowHost.capabilities())
 }

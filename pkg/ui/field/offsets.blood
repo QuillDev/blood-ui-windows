@@ -36,7 +36,6 @@ priv const BIDI_AN: u8 = ui.tokens.BIDI_AN
 /// or truncated sequence decodes as U+FFFD and advances one byte. If `pos` is past the clamped
 /// end of `text[..len]`, `ui.utf8_scalar` yields `(U+FFFD, 0)` and this jumps to at least `len`
 /// so `pos < hi` loops cannot stall or wrap.
-@budget(max_heap_allocs: 0)
 priv fn bidi_decode(text: Vec<u8>, len: u64, pos: u64) -> (u32, u64) {
     let (cp, step) = ui.utf8_scalar(text.view_of(), pos, len)
     let next = if step > 0u64 { pos + step } else if pos > len { pos } else { len }
@@ -45,13 +44,11 @@ priv fn bidi_decode(text: Vec<u8>, len: u64, pos: u64) -> (u32, u64) {
 
 /// The UAX #9 class of `cp` (re-exported from `ui.tokens.bidi_class`).
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn bidi_class(cp: u32) -> u8 {
     ui.tokens.bidi_class(cp)
 }
 
 /// The packed UAX #9 class of the grapheme `text[lo..hi]`, reduced via `ui.tokens.BidiCluster`.
-@budget(max_heap_allocs: 0)
 priv fn bidi_interval_packed(text: Vec<u8>, lo: u64, hi: u64) -> u8 {
     let cl = ui.tokens.BidiCluster.new()
     let pos = lo

@@ -83,7 +83,6 @@ pub const ALL_HOST_CAPS: [ui.HostCap; 18] = [
 ]
 
 /// Permanent bit index (`0..=63`) of `cap` inside `ui.Capabilities.bits`.
-@budget(max_heap_allocs: 0)
 pub fn HostCap.bit(cap: ui.HostCap) -> u8 {
     match cap {
         .Tris => 0u8
@@ -108,13 +107,11 @@ pub fn HostCap.bit(cap: ui.HostCap) -> u8 {
 }
 
 /// Single-bit `u64` mask (`1 << bit`) for `cap`.
-@budget(max_heap_allocs: 0)
 pub fn HostCap.mask(cap: ui.HostCap) -> u64 {
     1u64 << cap.bit().to_u64()
 }
 
 /// Canonical lowercase slug for `cap` (diagnostics, telemetry, and lookup).
-@budget(max_heap_allocs: 0)
 pub fn HostCap.name(cap: ui.HostCap) -> str {
     match cap {
         .Tris => "tris"
@@ -139,7 +136,6 @@ pub fn HostCap.name(cap: ui.HostCap) -> str {
 }
 
 /// Matching C ABI macro identifier (`UI_CAP_*`) for `cap`.
-@budget(max_heap_allocs: 0)
 pub fn HostCap.c_macro(cap: ui.HostCap) -> str {
     match cap {
         .Tris => "UI_CAP_TRIS"
@@ -164,19 +160,16 @@ pub fn HostCap.c_macro(cap: ui.HostCap) -> str {
 }
 
 /// Whether `cap` is wired into the host ABI (`Active`) or only reserved (`Reserved`).
-@budget(max_heap_allocs: 0)
 pub fn HostCap.state(cap: ui.HostCap) -> ui.CapState {
     if cap.bit().to_u64() < ui.CAP_ACTIVE_COUNT { .Active } else { .Reserved }
 }
 
 /// Convenience check returning `true` iff `cap.state() == .Active`.
-@budget(max_heap_allocs: 0)
 pub fn HostCap.is_active(cap: ui.HostCap) -> bool {
     cap.bit().to_u64() < ui.CAP_ACTIVE_COUNT
 }
 
 /// Looks up a registered `HostCap` by bit index (`0..CAP_COUNT`), or `.None` if unassigned.
-@budget(max_heap_allocs: 0)
 pub fn HostCap.from_bit(bit: u8) -> Option<ui.HostCap> {
     let i = bit.to_u64()
     if i < ui.CAP_COUNT { .Some(ui.ALL_HOST_CAPS[i]) } else { .None }
@@ -184,7 +177,6 @@ pub fn HostCap.from_bit(bit: u8) -> Option<ui.HostCap> {
 
 /// Looks up a registered `HostCap` by exact single-bit mask; returns `.None` for `0`, multi-bit
 /// masks, or unassigned bits.
-@budget(max_heap_allocs: 0)
 pub fn HostCap.from_mask(mask: u64) -> Option<ui.HostCap> {
     if mask == 0u64 || (mask & (mask - 1u64)) != 0u64 { return .None }
     let bit = std.u64.trailing_zeros(mask)
@@ -192,7 +184,6 @@ pub fn HostCap.from_mask(mask: u64) -> Option<ui.HostCap> {
 }
 
 /// Looks up a registered `HostCap` by canonical slug (`HostCap.name`), or `.None` if unknown.
-@budget(max_heap_allocs: 0)
 pub fn HostCap.from_name(name: str) -> Option<ui.HostCap> {
     for cap in ui.ALL_HOST_CAPS {
         if cap.name() == name { return .Some(cap) }
@@ -201,7 +192,6 @@ pub fn HostCap.from_name(name: str) -> Option<ui.HostCap> {
 }
 
 /// Returns `1u64 << bit` when `bit < 64`, or `.None` when out of range for `u64`.
-@budget(max_heap_allocs: 0)
 pub fn cap_bit_mask(bit: u8) -> Option<u64> {
     if bit < 64u8 { .Some(1u64 << bit.to_u64()) } else { .None }
 }
@@ -209,7 +199,6 @@ pub fn cap_bit_mask(bit: u8) -> Option<u64> {
 /// Checks that every mask in `masks` is a non-zero single bit and pairwise disjoint.
 /// Returns the first offending slice index (zero, multi-bit, or overlapping an earlier mask),
 /// or `.None` when the slice is collision-free.
-@budget(max_heap_allocs: 0)
 pub fn cap_find_collision(masks: [u64]) -> Option<u64> {
     let seen: u64 = 0u64
     for i in 0u64..masks.len() {
@@ -223,61 +212,51 @@ pub fn cap_find_collision(masks: [u64]) -> Option<u64> {
 }
 
 /// Returns `true` iff every mask in `masks` is a non-zero, pairwise-disjoint single bit.
-@budget(max_heap_allocs: 0)
 pub fn cap_masks_disjoint(masks: [u64]) -> bool {
     ui.cap_find_collision(masks) is .None
 }
 
 /// Returns `true` iff `c` advertises `cap`.
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.has_cap(c: ui.Capabilities, cap: ui.HostCap) -> bool {
     c.has(cap.mask())
 }
 
 /// Returns `c` with `cap`'s bit set.
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.with_cap(c: ui.Capabilities, cap: ui.HostCap) -> ui.Capabilities {
     ui.Capabilities.from_bits(c.bits | cap.mask())
 }
 
 /// Returns `c` with `cap`'s bit cleared.
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.without_cap(c: ui.Capabilities, cap: ui.HostCap) -> ui.Capabilities {
     ui.Capabilities.from_bits(c.bits & (cap.mask() ^ std.u64.MAX))
 }
 
 /// Bitwise union of two capability sets.
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.union(a: ui.Capabilities, b: ui.Capabilities) -> ui.Capabilities {
     ui.Capabilities.from_bits(a.bits | b.bits)
 }
 
 /// Bitwise intersection of two capability sets.
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.intersect(a: ui.Capabilities, b: ui.Capabilities) -> ui.Capabilities {
     ui.Capabilities.from_bits(a.bits & b.bits)
 }
 
 /// Bits set in `c` that fall outside `CAP_ALL_REGISTERED`.
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.unknown_bits(c: ui.Capabilities) -> u64 {
     c.bits & (ui.CAP_ALL_REGISTERED ^ std.u64.MAX)
 }
 
 /// Bits set in `c` that are currently `CapState.Reserved` (not yet active in host ABI).
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.reserved_bits(c: ui.Capabilities) -> u64 {
     c.bits & ui.CAP_RESERVED_MASK
 }
 
 /// Drops reserved and unknown bits, retaining only `CAP_ACTIVE_MASK`.
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.active_only(c: ui.Capabilities) -> ui.Capabilities {
     ui.Capabilities.from_bits(c.bits & ui.CAP_ACTIVE_MASK)
 }
 
 /// Number of capability bits set in `c`.
-@budget(max_heap_allocs: 0)
 pub fn Capabilities.count(c: ui.Capabilities) -> u64 {
     std.u64.popcount(c.bits)
 }

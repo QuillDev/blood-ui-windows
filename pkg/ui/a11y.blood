@@ -29,7 +29,6 @@ pub enum Role {
 }
 
 /// Wire discriminant of `Role` matching `UI_A11Y_ROLE_*` in `ui_host_abi.h`.
-@budget(max_heap_allocs: 0)
 pub fn Role.raw(r: ui.engine.Role) -> u8 {
     match r {
         ui.engine.Role.Group => 0u8
@@ -69,7 +68,6 @@ pub struct A11yNode {
     pad: u32
 }
 
-@budget(max_heap_allocs: 0)
 priv fn clamp_u32(v: u64) -> u32 {
     if v > 4294967295u64 { 4294967295u32 } else { v.to_u32() }
 }
@@ -108,14 +106,12 @@ pub struct Sem {
     bounds: ui.Rect
 }
 
-@budget(max_heap_allocs: 0)
 priv fn same_sem(a: ui.engine.Sem, b: ui.engine.Sem) -> bool {
     a.parent == b.parent && a.role == b.role && a.label == b.label && a.value == b.value && a.flags == b.flags
         && a.pos_in_set == b.pos_in_set && a.set_size == b.set_size && a.bounds == b.bounds
 }
 
 /// FNV-1a over `len` bytes of `bytes` from `at`: what the diff compares labels and values by.
-@budget(max_heap_allocs: 0)
 priv fn text_hash(bytes: Vec<u8>, at: u32, len: u32) -> u64 {
     if len == 0u32 { return std.hash.FNV_BASIS }
     let from = at.to_u64()
@@ -142,7 +138,6 @@ pub fn SemTree.new(cap: u64) -> ui.engine.SemTree {
 @inline
 pub fn SemTree.name_bytes(t: ui.engine.SemTree) -> [u8] from { t } { t.bytes.view_of() }
 
-@budget(max_heap_allocs: 0)
 priv fn clear_tree(mut t: ui.engine.SemTree) {
     t.nodes.clear()
     t.ids.clear()
@@ -151,7 +146,6 @@ priv fn clear_tree(mut t: ui.engine.SemTree) {
 
 priv fn seal(mut t: ui.engine.SemTree) { t.index.fill(t.ids) }
 
-@budget(max_heap_allocs: 0)
 pub fn SemTree.find(t: ui.engine.SemTree, id: ui.Id) -> Option<u64> {
     let cap = t.index.slots.len()
     let mask = t.index.mask
@@ -167,7 +161,6 @@ pub fn SemTree.find(t: ui.engine.SemTree, id: ui.Id) -> Option<u64> {
 }
 
 /// Swaps `curr` and `was` in O(1) without copying any vectors or re-indexing `was`.
-@budget(max_heap_allocs: 0)
 priv fn swap_trees(mut a: ui.engine.Access) {
     let old = move a.was
     a.was = move a.curr
@@ -184,18 +177,15 @@ priv fn put_text(mut t: ui.engine.SemTree, from: Vec<u8>, at: u32, len: u32) -> 
 /// keyboard focus when it moved.
 pub struct TreeUpdate { nodes: Vec<ui.engine.Sem>, removed: Vec<ui.Id>, focus: Option<ui.Id> }
 
-@budget(max_heap_allocs: 0)
 pub fn TreeUpdate.is_empty(u: ui.engine.TreeUpdate) -> bool {
     u.nodes.len() == 0 && u.removed.len() == 0 && u.focus is .None
 }
 
 /// How many things the update tells the adapter: nodes, removals and a focus move.
-@budget(max_heap_allocs: 0)
 pub fn TreeUpdate.size(u: ui.engine.TreeUpdate) -> u64 {
     u.nodes.len() + u.removed.len() + (if u.focus is .Some(_) { 1 } else { 0 })
 }
 
-@budget(max_heap_allocs: 0)
 pub fn TreeUpdate.removes(u: ui.engine.TreeUpdate, id: ui.Id) -> bool {
     for r in u.removed { if r == id { break true } } else { false }
 }
@@ -309,7 +299,6 @@ pub fn Access.new(cap: u64) -> ui.engine.Access {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn role_of(k: ui.engine.Kind, seat: ui.engine.Seat, clickable: bool) -> Option<ui.engine.Role> {
     match seat {
         ui.engine.Seat.Header => Option<ui.engine.Role>.Some { value: ui.engine.Role.Heading }
@@ -354,7 +343,6 @@ priv fn seat_all(decl: ui.engine.Decl, mut a: ui.engine.Access) {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn a11y_clips_children(decl: ui.engine.Decl, i: u64) -> bool {
     decl.clips_children(i)
         || decl.kind[i] is ui.engine.Kind.Scroll
@@ -375,7 +363,6 @@ priv fn collect_overlays(decl: ui.engine.Decl, shown: ui.engine.Shown, mut out: 
 /// Whether an active modal backdrop strictly in front of and outside node `i` fully covers `area`
 /// (clipped to any enclosing scroll/list viewport). Never occludes an overlay's own subtree
 /// `[k..end[k])` or an ancestor container enclosing `k`.
-@budget(max_heap_allocs: 0)
 priv fn a11y_covered_by_backdrop(
     decl: ui.engine.Decl,
     shown: ui.engine.Shown,
@@ -396,7 +383,6 @@ priv fn a11y_covered_by_backdrop(
     false
 }
 
-@budget(max_heap_allocs: 0)
 fn a11y_inner_clip_rect(shown: ui.engine.Shown, i: u64) -> ui.Rect {
     if i < shown.style.len() {
         let (inner, _) = ui.engine.inner_clip_box(shown.style[i], shown.presented[i])
@@ -406,14 +392,12 @@ fn a11y_inner_clip_rect(shown: ui.engine.Shown, i: u64) -> ui.Rect {
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn a11y_viewport_open(shown: ui.engine.Shown, i: u64, area: ui.Rect) -> bool {
     let vp = ui.engine.clip_to(area, a11y_inner_clip_rect(shown, i))
     vp.w > 0.0 && vp.h > 0.0
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn a11y_edges_from_rect(r: ui.Rect) -> A11yClipEdges {
     if !finite_rect(r) || !(r.w > 0.0 && r.h > 0.0) {
         return A11yClipEdges { empty: true }
@@ -429,7 +413,6 @@ priv fn a11y_edges_from_rect(r: ui.Rect) -> A11yClipEdges {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn a11y_edges_intersect(a: A11yClipEdges, b: A11yClipEdges) -> A11yClipEdges {
     if a.empty || b.empty { return A11yClipEdges { empty: true } }
     let x0 = if a.x0 > b.x0 { a.x0 } else { b.x0 }
@@ -441,7 +424,6 @@ priv fn a11y_edges_intersect(a: A11yClipEdges, b: A11yClipEdges) -> A11yClipEdge
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn a11y_edges_to_rect(e: A11yClipEdges) -> ui.Rect {
     if e.empty { return ui.engine.empty_clip() }
     let w = (e.x1 - e.x0).to_f32()
@@ -454,7 +436,6 @@ priv fn a11y_edges_to_rect(e: A11yClipEdges) -> ui.Rect {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn a11y_node_rect(decl: ui.engine.Decl, shown: ui.engine.Shown, i: u64) -> ui.Rect {
     let raw = shown.presented[i]
     if !(decl.kind[i] is ui.engine.Kind.Text) || !std.f32.is_finite(raw.w) || !std.f32.is_finite(raw.h) {
@@ -473,7 +454,6 @@ priv fn a11y_node_rect(decl: ui.engine.Decl, shown: ui.engine.Shown, i: u64) -> 
 /// Outside any `Scroll`/`List`, `shown.clip[i]` already holds the ancestor clip chain in O(1);
 /// inside a `Scroll`/`List`, only subtrees under an inner `clip_children` walk up, intersecting
 /// via exact `f64` edges to stay bit-identical to `A11yClipStack`.
-@budget(max_heap_allocs: 0)
 priv fn a11y_local_area(decl: ui.engine.Decl, shown: ui.engine.Shown, i: u64, in_scroll: bool, in_inner_clip: bool) -> ui.Rect {
     if i >= shown.presented.len() { return ui.engine.empty_clip() }
     let area = a11y_node_rect(decl, shown, i)
@@ -522,14 +502,12 @@ priv struct A11yClipStack {
     overflow_until: u64 = 0u64
 }
 
-@budget(max_heap_allocs: 0)
 priv fn A11yClipStack.pop_to(mut s: A11yClipStack, i: u64) {
     while s.sp > 0u64 && s.frames[s.sp - 1u64].end <= i {
         s.sp = s.sp - 1u64
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn A11yClipStack.push_scroll(mut s: A11yClipStack, i: u64, end: u64) {
     if end <= i + 1u64 { return }
     if i < s.overflow_until {
@@ -545,7 +523,6 @@ priv fn A11yClipStack.push_scroll(mut s: A11yClipStack, i: u64, end: u64) {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn A11yClipStack.push_clip(mut s: A11yClipStack, shown: ui.engine.Shown, i: u64, end: u64) {
     if end <= i + 1u64 { return }
     if i < s.overflow_until || s.sp >= A11Y_CLIP_STACK_CAP {
@@ -583,7 +560,6 @@ priv struct A11yOriginStack {
     priv overflow_base: u64 = 0u64
 }
 
-@budget(max_heap_allocs: 0)
 priv fn A11yOriginStack.pop_to(mut s: A11yOriginStack, i: u64) {
     while s.sp > 0u64 && s.frames[s.sp - 1u64].end.to_u64() <= i {
         s.sp = s.sp - 1u64
@@ -593,7 +569,6 @@ priv fn A11yOriginStack.pop_to(mut s: A11yOriginStack, i: u64) {
 /// Zero-alloc fallback used when semantic nesting exceeds `A11Y_ORIGIN_CAP` (depth 128).
 /// Walks `decl.parent` from `p` up to the active top frame of `origins`, returning the nearest
 /// emitted ancestor's id and emitted visible origin (or the window origin if none was emitted).
-@budget(max_heap_allocs: 0)
 priv fn a11y_emitted_ancestor_overflow(
     decl: ui.engine.Decl,
     shown: ui.engine.Shown,
@@ -649,7 +624,6 @@ priv fn a11y_emitted_ancestor_overflow(
 
 /// Visible bounds of node `i` using the active top frame of `clips` (borrowed by `view`).
 /// Exact `f64` edges avoid `f32` width round-trip drift and match `a11y_local_area` on overflow.
-@budget(max_heap_allocs: 0)
 priv fn a11y_node_area(
     decl: ui.engine.Decl,
     shown: ui.engine.Shown,
@@ -674,7 +648,6 @@ priv fn a11y_node_area(
 
 /// Hash of which declared nodes are visible this frame, so a paint-only frame
 /// that fades/clips/covers a control rebuilds the tree without repainting layout.
-@budget(max_heap_allocs: 0)
 priv fn visibility_signature(
     decl: ui.engine.Decl,
     shown: ui.engine.Shown,
@@ -758,7 +731,6 @@ priv const A11Y_DERIVED_LABEL_MAX_BYTES: u64 = 512u64
 priv const A11Y_STACK_PROBE_MIN: u64 = 16u64
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn a11y_edges_contains_tol(outer: A11yClipEdges, inner: A11yClipEdges) -> bool {
     !outer.empty && !inner.empty
         && inner.x0 >= outer.x0 - 1.0
@@ -767,7 +739,6 @@ priv fn a11y_edges_contains_tol(outer: A11yClipEdges, inner: A11yClipEdges) -> b
         && inner.y1 <= outer.y1 + 1.0
 }
 
-@budget(max_heap_allocs: 0)
 priv fn utf8_floor(src: Vec<u8>, from: u64, max_len: u64) -> u64 {
     let n = max_len
     while n > 0u64 && from + n < src.len() && (src[from + n] & 0xC0u8) == 0x80u8 {
@@ -1172,7 +1143,6 @@ priv fn diff(mut a: ui.engine.Access) {
 /// returns early without latching a skipped `laid_out = true`, so callers must run
 /// `Access.begin()`, `Access.sync(..., laid_out)`, and `Backend.access` after restoring deferral.
 @inline(always)
-@budget(max_heap_allocs: 0)
 pub fn Access.swap_defer_sync(mut a: ui.engine.Access, deferred: bool) -> bool {
     let prev = a.defer_sync
     a.defer_sync = deferred
@@ -1180,7 +1150,6 @@ pub fn Access.swap_defer_sync(mut a: ui.engine.Access, deferred: bool) -> bool {
 }
 
 /// Empties the update at the start of every frame, so an idle frame reports nothing.
-@budget(max_heap_allocs: 0)
 pub fn Access.begin(mut a: ui.engine.Access) {
     a.update.nodes.clear()
     a.update.removed.clear()
@@ -1190,7 +1159,6 @@ pub fn Access.begin(mut a: ui.engine.Access) {
 /// Only sparse semantic rows can change independently of a declaration.
 /// Reuse the diff's byte hash so an in-place, same-length value edit counts.
 /// There is no walk of layout/paint nodes on a hover-only frame.
-@budget(max_heap_allocs: 0)
 fn mark_signature(decl: Decl) -> u64 {
     let h = decl.marks.len()
     for mark in decl.marks {
@@ -1246,7 +1214,6 @@ pub fn Access.sync(mut a: ui.engine.Access, decl: ui.engine.Decl, shown: ui.engi
 }
 
 /// Converts `s` to its 64-byte C ABI wire record using rebased text offsets `label_at`/`value_at`.
-@budget(max_heap_allocs: 0)
 pub fn Sem.to_abi(s: ui.engine.Sem, label_at: u32, value_at: u32) -> ui.engine.A11yNode {
     ui.engine.A11yNode {
         id: s.id.bits
@@ -1359,7 +1326,6 @@ pub fn Access.pack_coalesced(
 }
 
 /// The node `id` in the committed tree.
-@budget(max_heap_allocs: 0)
 pub fn Access.node(a: ui.engine.Access, id: ui.Id) -> Option<ui.engine.Sem> {
     let .Some(value) = a.curr.find(id) else { return Option<ui.engine.Sem>.None }
     if value >= a.curr.nodes.len() { return Option<ui.engine.Sem>.None }

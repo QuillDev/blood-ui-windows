@@ -1,0 +1,96 @@
+/// Turns what `ui` asks for into frames, pictures and files.
+namespace host
+
+/// Takes the window's renderer out of its box, opening it the first time. Give it back with `put_gpu`.
+fn Host.take_gpu(h: Host) -> Option<Gpu> needs { std.Unsafe, Win } {
+    let s = h.read()
+    if s.gpu != 0 { return .Some(std.hot.box_take<Gpu>(s.gpu)) }
+    if now() < s.retry { return .None }
+    let opened = try { Option<Gpu>.Some(Gpu.open(s.window)?) } catch { Trouble.Vulkan => .None }
+    if opened is .None {
+        let later = now() + 500_000_000
+        h.edit { mut s => s.retry = later }
+    }
+    opened
+}
+/// `lost` means Vulkan refused something. The next frame starts over with a new renderer.
+fn Host.put_gpu(h: Host, move g: Gpu, lost: bool) needs { std.Unsafe, Win } {
+    let old = h.read().gpu
+    if lost {
+        g.close()
+        if old != 0 { std.hot.box_put<Gpu>(old, move g); std.hot.box_drop<Gpu>(old) }
+        let later = now() + 500_000_000
+        h.edit { mut s => s.gpu = 0; s.retry = later }
+    } else if old != 0 { std.hot.box_put<Gpu>(old, move g) }
+    else {
+        let at = std.hot.box_new<Gpu>(move g)
+        h.edit { mut s => s.gpu = at }
+    }
+}
+
+/// Draws a frame. Returns the microseconds it took to hand over.
+fn Host.present(h: Host, move f: Frame) -> u64 needs { std.Unsafe, Win } {
+    let from = now()
+    let .Some(g) = h.take_gpu() else { return 0 }
+    let drew = try { if g.render(f, [], .None)? { 1u64 } else { 0u64 } } catch { Trouble.Vulkan => 2u64 }
+    h.put_gpu(move g, drew == 2)
+    if drew == 1 { (now() - from) / 1000 } else { 0 }
+}
+
+/// The size of the drawing in pixels, wide then tall.
+fn Host.pixel_size(h: Host) -> (u32, u32) needs { std.Unsafe, Win } {
+    let s = h.read()
+    let k = s.full_scale()
+    let r = Rect {}
+    if s.window != 0 && Win.client_rect(s.window, mut r) != 0 && r.right > 0 && r.bottom > 0 { return (r.right.to_u32(), r.bottom.to_u32()) }
+    (size_limit(round(s.w.to_f32() * k).to_u32()), size_limit(round(s.h.to_f32() * k).to_u32()))
+}
+fn Host.pixels(h: Host, mut out: [u8]) -> u64 needs { std.Unsafe, Win } {
+    if h.read().gpu == 0 { return 0 }
+    let .Some(g) = h.take_gpu() else { return 0 }
+    let n = g.pixels(mut out) ?? 0
+    h.put_gpu(move g, false)
+    n
+}
+
+fn Host.save(h: Host, path: str) -> bool needs { std.Unsafe, Win } {
+    let (w, tall) = h.pixel_size()
+    let pixels: Vec<u8> = Vec.zeroed_u8(w.to_u64() * tall.to_u64() * 4)
+    if h.pixels(mut pixels) != pixels.len() { return false }
+    for i in 0..pixels.len() / 4 {
+        let blue = pixels[i * 4]
+        pixels[i * 4] = pixels[i * 4 + 2]
+        pixels[i * 4 + 2] = blue
+    }
+    let file = image.png_encode(image.Image { w: w, h: tall, pixels: move pixels }) ?? return false
+    let f = Win.create_file(wide(path), 0x4000_0000, 0, 0, 2, 0x80, 0)
+    if f == 0xffff_ffff_ffff_ffff { return false }
+    let wrote: u32 = 0
+    let ok = Win.write_file(f, file, file.len().to_u32(), mut wrote, 0) != 0 && wrote.to_u64() == file.len()
+    let _ = Win.close_handle(f)
+    ok
+}
+
+/// Stores a picture under `slot`, counting from 0, and returns whether it worked.
+fn Host.upload(h: Host, slot: u64, pixels: [u8], w: u64, tall: u64, rows: u64, format: u32) -> bool needs { std.Unsafe, Win } {
+    if w == 0 || tall == 0 || w > BIGGEST.to_u64() || tall > BIGGEST.to_u64() || rows < w * 4 || pixels.len() < rows * (tall - 1) + w * 4 { return false }
+    let .Some(g) = h.take_gpu() else { return false }
+    let ok = try { g.upload(slot, pixels, w.to_u32(), tall.to_u32(), rows, format)?; true } catch { Trouble.Vulkan => false }
+    h.put_gpu(move g, !ok)
+    ok
+}
+/// Stores a picture in the first free place. Returns its number, counting from 1.
+fn Host.free_picture(h: Host) -> u64 needs { std.Unsafe, Win } {
+    let .Some(g) = h.take_gpu() else { return 0 }
+    let at: u64 = 0
+    for i in 0..PICTURES { if at == 0 && g.pictures[i].image == 0 { at = i + 1 } }
+    h.put_gpu(move g, false)
+    at
+}
+fn Host.forget(h: Host, slot: u64) -> bool needs { std.Unsafe, Win } {
+    if h.read().gpu == 0 { return true }
+    let .Some(g) = h.take_gpu() else { return false }
+    let ok = try { g.forget(slot)?; true } catch { Trouble.Vulkan => false }
+    h.put_gpu(move g, !ok)
+    ok
+}

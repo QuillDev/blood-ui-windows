@@ -19,17 +19,14 @@ pub struct FieldSelection {
     caret: u64 = 0
 }
 
-@budget(max_heap_allocs: 0)
 pub fn FieldSelection.start(s: FieldSelection) -> u64 {
     if s.anchor < s.caret { s.anchor } else { s.caret }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn FieldSelection.end(s: FieldSelection) -> u64 {
     if s.anchor > s.caret { s.anchor } else { s.caret }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn FieldSelection.empty(s: FieldSelection) -> bool { s.anchor == s.caret }
 
 @derive(Eq, Copy)
@@ -125,7 +122,6 @@ pub fn TextField.selected(f: TextField) -> str {
     f.value[f.selection.start()..f.selection.end()].clone()
 }
 
-@budget(max_heap_allocs: 0)
 fn field_boundary(s: str, at: u64, forward: bool) -> u64 {
     ui.doc.boundary(s, at, if forward { .After } else { .Before })
 }

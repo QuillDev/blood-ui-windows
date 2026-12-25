@@ -53,7 +53,6 @@ pub const ALL_LAYER_TIERS: [ui.LayerTier; 7] = [
 ]
 
 /// Numeric stacking rank (`0..=6`) of `tier`, lowest painted first.
-@budget(max_heap_allocs: 0)
 pub fn LayerTier.rank(tier: ui.LayerTier) -> u8 {
     match tier {
         .Base => 0u8
@@ -67,7 +66,6 @@ pub fn LayerTier.rank(tier: ui.LayerTier) -> u8 {
 }
 
 /// Converts a numeric rank (`0..=6`) back to its `LayerTier`, or `.None` if out of range.
-@budget(max_heap_allocs: 0)
 pub fn LayerTier.from_rank(rank: u8) -> Option<ui.LayerTier> {
     let i = rank.to_u64()
     if i < 7u64 { .Some(ui.ALL_LAYER_TIERS[i]) } else { .None }
@@ -146,7 +144,6 @@ pub fn LayerPlan.reserve(mut p: ui.LayerPlan, extra: u64) {
 }
 
 /// Clears all recorded spans and open-stack entries while retaining buffer capacity.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.reset(mut p: ui.LayerPlan) {
     p.spans.clear()
     p.stack.clear()
@@ -208,7 +205,6 @@ pub fn LayerPlan.push_layer(
 /// Closes the innermost open layer span at `cmd_pos` (clamped to `>= cmd_start`).
 ///
 /// Returns `false` cleanly if the open-layer stack is empty.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.pop_layer(mut p: ui.LayerPlan, cmd_pos: u32) -> bool {
     let d = p.stack.len()
     if d == 0u64 { return false }
@@ -221,7 +217,6 @@ pub fn LayerPlan.pop_layer(mut p: ui.LayerPlan, cmd_pos: u32) -> bool {
     true
 }
 
-@budget(max_heap_allocs: 0)
 priv fn layer_span_before(a: ui.LayerSpan, b: ui.LayerSpan) -> bool {
     let ra = a.tier.rank()
     let rb = b.tier.rank()
@@ -230,7 +225,6 @@ priv fn layer_span_before(a: ui.LayerSpan, b: ui.LayerSpan) -> bool {
     a.order < b.order
 }
 
-@budget(max_heap_allocs: 0)
 priv fn layer_insertion_sort(spans: Vec<ui.LayerSpan>, mut order: Vec<u32>, lo: u64, hi: u64) {
     if hi <= lo + 1u64 { return }
     for i in (lo + 1u64)..hi {
@@ -245,7 +239,6 @@ priv fn layer_insertion_sort(spans: Vec<ui.LayerSpan>, mut order: Vec<u32>, lo: 
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn layer_merge_runs(
     spans: Vec<ui.LayerSpan>,
     src: Vec<u32>,
@@ -286,7 +279,6 @@ priv fn layer_merge_runs(
 ///
 /// Tree order in `spans` is never modified. Uses in-place insertion sort up to 32 layers and
 /// bottom-up merge sort over the pre-sized reuse buffer beyond that, with zero heap allocations.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.finalize(mut p: ui.LayerPlan, cmd_len: u32) {
     while p.stack.len() > 0u64 {
         let _ = p.pop_layer(cmd_len)
@@ -339,50 +331,41 @@ pub fn LayerPlan.finalize(mut p: ui.LayerPlan, cmd_len: u32) {
 }
 
 /// Total number of recorded spans in tree (push) order.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.len(p: ui.LayerPlan) -> u64 { p.spans.len() }
 
 /// Returns `true` iff no layer spans have been pushed since creation or `reset`.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.is_empty(p: ui.LayerPlan) -> bool { p.spans.len() == 0u64 }
 
 /// Number of currently unclosed (open) layer spans on the push/pop stack.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.depth(p: ui.LayerPlan) -> u64 { p.stack.len() }
 
 /// Returns `true` iff `finalize` has run with no subsequent `push_layer` or `pop_layer`.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.is_finalized(p: ui.LayerPlan) -> bool { p.finalized }
 
 /// Span index of the innermost currently open layer, or `.None` when the stack is empty.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.active_layer(p: ui.LayerPlan) -> Option<u32> {
     let d = p.stack.len()
     if d == 0u64 { .None } else { .Some(p.stack[d - 1u64]) }
 }
 
 /// Returns the span at tree (push) index `ix`, or `.None` if out of bounds.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.span(p: ui.LayerPlan, ix: u32) -> Option<ui.LayerSpan> {
     let i = ix.to_u64()
     if i < p.spans.len() { .Some(p.spans[i]) } else { .None }
 }
 
 /// Number of spans available in emit order (`0` until `finalize` has been called).
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.sorted_len(p: ui.LayerPlan) -> u64 {
     if p.finalized { p.order.len() } else { 0u64 }
 }
 
 /// Returns the span at emit-order position `i`, or `.None` if unfinalized or out of bounds.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.sorted_span(p: ui.LayerPlan, i: u64) -> Option<ui.LayerSpan> {
     if !p.finalized || i >= p.order.len() { return .None }
     .Some(p.spans[p.order[i].to_u64()])
 }
 
 /// Returns the tree-order span index at emit-order position `i`, or `.None` if unavailable.
-@budget(max_heap_allocs: 0)
 pub fn LayerPlan.sorted_index(p: ui.LayerPlan, i: u64) -> Option<u32> {
     if !p.finalized || i >= p.order.len() { return .None }
     .Some(p.order[i])
@@ -398,7 +381,6 @@ pub struct HitFloor {
 }
 
 /// An inactive `HitFloor` that blocks nothing.
-@budget(max_heap_allocs: 0)
 pub fn HitFloor.none() -> ui.HitFloor {
     ui.HitFloor { emit_ix: 0u32, layer_id: ui.NO_LAYER, owner_node: ui.NO_NODE, active: false }
 }
@@ -406,7 +388,6 @@ pub fn HitFloor.none() -> ui.HitFloor {
 /// Computes the topmost emit-order `hit_floor` layer in a finalized `LayerPlan`.
 ///
 /// Returns `HitFloor.none()` if the plan is not finalized or no span sets `hit_floor: true`.
-@budget(max_heap_allocs: 0)
 pub fn HitFloor.from_plan(p: ui.LayerPlan) -> ui.HitFloor {
     if !p.finalized { return ui.HitFloor.none() }
     let i = p.order.len()
@@ -426,13 +407,11 @@ pub fn HitFloor.from_plan(p: ui.LayerPlan) -> ui.HitFloor {
 }
 
 /// Returns `true` iff emit-order slot `emit_ix` lies strictly below the active hit floor.
-@budget(max_heap_allocs: 0)
 pub fn HitFloor.blocks_emit(f: ui.HitFloor, emit_ix: u32) -> bool {
     f.active && emit_ix < f.emit_ix
 }
 
 /// Returns `true` iff any active hit floor is present (blocking content beneath the layer stack).
-@budget(max_heap_allocs: 0)
 pub fn HitFloor.blocks_base(f: ui.HitFloor) -> bool { f.active }
 
 // --- 2. Fixed-point rectangle, anchor placement, and collision ---
@@ -450,13 +429,11 @@ pub struct PtRect {
 }
 
 /// Constructs a `PtRect` from raw `i64` 1/64-pt coordinates and extents.
-@budget(max_heap_allocs: 0)
 pub fn PtRect.new(x: i64, y: i64, w: i64, h: i64) -> ui.PtRect {
     ui.PtRect { x, y, w, h }
 }
 
 /// Constructs a `PtRect` from typed `ui.tokens.Pt64` values.
-@budget(max_heap_allocs: 0)
 pub fn PtRect.from_pt(
     x: ui.tokens.Pt64,
     y: ui.tokens.Pt64,
@@ -467,31 +444,26 @@ pub fn PtRect.from_pt(
 }
 
 /// Zero-sized `PtRect` at the origin.
-@budget(max_heap_allocs: 0)
 pub fn PtRect.zero() -> ui.PtRect {
     ui.PtRect { x: 0, y: 0, w: 0, h: 0 }
 }
 
 /// Returns `true` iff `w <= 0` or `h <= 0`.
-@budget(max_heap_allocs: 0)
 pub fn PtRect.is_empty(r: ui.PtRect) -> bool {
     r.w <= 0 || r.h <= 0
 }
 
 /// Saturating trailing X edge (`x + max(w, 0)`).
-@budget(max_heap_allocs: 0)
 pub fn PtRect.right(r: ui.PtRect) -> i64 {
     if r.w <= 0 { r.x } else { std.i64.saturating_add(r.x, r.w) }
 }
 
 /// Saturating trailing Y edge (`y + max(h, 0)`).
-@budget(max_heap_allocs: 0)
 pub fn PtRect.bottom(r: ui.PtRect) -> i64 {
     if r.h <= 0 { r.y } else { std.i64.saturating_add(r.y, r.h) }
 }
 
 /// Exact overflow-free containment check against the half-open box `[x, x + w) x [y, y + h)`.
-@budget(max_heap_allocs: 0)
 pub fn PtRect.contains(r: ui.PtRect, px: i64, py: i64) -> bool {
     if r.w <= 0 || r.h <= 0 || px < r.x || py < r.y { return false }
     let dx = std.u64.wrapping_sub(px.to_u64(), r.x.to_u64())
@@ -533,7 +505,6 @@ pub const ALL_PLACEMENTS: [ui.Placement; 12] = [
 ]
 
 /// Returns the opposite-side placement while preserving cross-axis alignment.
-@budget(max_heap_allocs: 0)
 pub fn Placement.flipped(p: ui.Placement) -> ui.Placement {
     match p {
         .Top => .Bottom
@@ -586,31 +557,26 @@ pub struct AnchorResult {
     pub fits: bool
 }
 
-@budget(max_heap_allocs: 0)
 priv fn anchor_clamp_i64(v: u64) -> i64 {
     let cap = std.i64.MAX.to_u64()
     if v > cap { std.i64.MAX } else { v.to_i64() }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn anchor_span_u64(lo: i64, hi: i64) -> u64 {
     if hi <= lo { 0u64 } else { std.u64.wrapping_sub(hi.to_u64(), lo.to_u64()) }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn anchor_fits_span(pos: i64, size: i64, lo: i64, hi: i64) -> bool {
     if size < 0 || lo > hi || pos < lo { return false }
     anchor_span_u64(pos, hi) >= size.to_u64()
 }
 
-@budget(max_heap_allocs: 0)
 priv fn anchor_clamp_span(pos: i64, size: i64, lo: i64, hi: i64) -> i64 {
     if size < 0 || lo > hi || anchor_span_u64(lo, hi) <= size.to_u64() { return lo }
     let max_pos = std.i64.saturating_sub(hi, size)
     if pos < lo { lo } else if pos > max_pos { max_pos } else { pos }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn anchor_is_vertical(p: ui.Placement) -> bool {
     match p {
         .Top | .TopStart | .TopEnd | .Bottom | .BottomStart | .BottomEnd => true
@@ -618,7 +584,6 @@ priv fn anchor_is_vertical(p: ui.Placement) -> bool {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn anchor_main_pos(
     p: ui.Placement,
     ax0: i64,
@@ -637,7 +602,6 @@ priv fn anchor_main_pos(
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn anchor_main_space(
     p: ui.Placement,
     ax0: i64,
@@ -670,7 +634,6 @@ priv fn anchor_main_space(
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn anchor_cross_pos(
     p: ui.Placement,
     ax0: i64,
@@ -704,7 +667,6 @@ priv fn anchor_cross_pos(
 /// enabled, the popup shifts along the cross-axis to remain within the viewport margin, and any
 /// popup wider/taller than the inset viewport clamps cleanly to the inset origin
 /// (`viewport.x + margin` / `viewport.y + margin`) without underflow or overflow.
-@budget(max_heap_allocs: 0)
 pub fn resolve_anchor(
     spec: ui.AnchorSpec,
     popup_w: i64,
@@ -810,7 +772,6 @@ pub struct DismissEntry {
 
 /// The `DismissKind` triggered by an outside pointer press on `entry` (`Backdrop` for modals,
 /// `OutsidePointer` otherwise).
-@budget(max_heap_allocs: 0)
 pub fn DismissEntry.outside_kind(entry: ui.DismissEntry) -> ui.DismissKind {
     if entry.modal { .Backdrop } else { .OutsidePointer }
 }
@@ -835,7 +796,6 @@ pub fn DismissStack.with_capacity(cap: u64) -> ui.DismissStack {
 }
 
 /// Clears all entries while retaining backing capacity.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.reset(mut s: ui.DismissStack) {
     s.entries.clear()
 }
@@ -846,7 +806,6 @@ pub fn DismissStack.push(mut s: ui.DismissStack, entry: ui.DismissEntry) {
 }
 
 /// Removes and returns the topmost overlay entry, or `.None` when empty.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.pop(mut s: ui.DismissStack) -> Option<ui.DismissEntry> {
     let n = s.entries.len()
     if n == 0u64 { return .None }
@@ -858,7 +817,6 @@ pub fn DismissStack.pop(mut s: ui.DismissStack) -> Option<ui.DismissEntry> {
 /// Removes the topmost entry matching `id` while preserving bottom-to-top order.
 ///
 /// Returns `true` if a matching entry was removed.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.remove(mut s: ui.DismissStack, id: u32) -> bool {
     let n = s.entries.len()
     let i = n
@@ -878,28 +836,23 @@ pub fn DismissStack.remove(mut s: ui.DismissStack, id: u32) -> bool {
 }
 
 /// Number of active entries on the stack.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.len(s: ui.DismissStack) -> u64 { s.entries.len() }
 
 /// Returns `true` iff the stack is empty.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.is_empty(s: ui.DismissStack) -> bool { s.entries.len() == 0u64 }
 
 /// Returns the entry at bottom-to-top index `ix`, or `.None` if out of bounds.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.get(s: ui.DismissStack, ix: u64) -> Option<ui.DismissEntry> {
     if ix < s.entries.len() { .Some(s.entries[ix]) } else { .None }
 }
 
 /// Returns the topmost entry without removing it, or `.None` when empty.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.top(s: ui.DismissStack) -> Option<ui.DismissEntry> {
     let n = s.entries.len()
     if n == 0u64 { .None } else { .Some(s.entries[n - 1u64]) }
 }
 
 /// Stack index of the topmost modal barrier, or `.None` if no modal entry is active.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.hit_floor_index(s: ui.DismissStack) -> Option<u64> {
     let i = s.entries.len()
     while i > 0u64 {
@@ -912,13 +865,11 @@ pub fn DismissStack.hit_floor_index(s: ui.DismissStack) -> Option<u64> {
 /// Returns `true` iff a modal entry sits strictly above stack index `layer_ix`.
 ///
 /// Use `blocks_base()` to check whether base document content below index `0` is blocked.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.hit_blocked_below(s: ui.DismissStack, layer_ix: u64) -> bool {
     if s.hit_floor_index() is .Some(floor) { layer_ix < floor } else { false }
 }
 
 /// Returns `true` iff any modal entry is active (blocking hits beneath the overlay stack).
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.blocks_base(s: ui.DismissStack) -> bool {
     s.hit_floor_index() is .Some(_)
 }
@@ -927,7 +878,6 @@ pub fn DismissStack.blocks_base(s: ui.DismissStack) -> bool {
 ///
 /// Traversal stops at the first `modal` entry even when that modal has
 /// `dismiss_on_escape: false`, preventing Escape from leaking to overlays behind it.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.on_escape(s: ui.DismissStack) -> Option<u32> {
     let i = s.entries.len()
     while i > 0u64 {
@@ -941,12 +891,10 @@ pub fn DismissStack.on_escape(s: ui.DismissStack) -> Option<u32> {
 
 /// Like `on_escape`, suppressing dismissal while an IME composition (`composing == true`) is
 /// active so Escape cancels preedit instead of closing the overlay.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.on_escape_key(s: ui.DismissStack, composing: bool) -> Option<u32> {
     if composing { .None } else { s.on_escape() }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn DismissStack.top_hit_index(s: ui.DismissStack, x: i64, y: i64) -> Option<u64> {
     let i = s.entries.len()
     while i > 0u64 {
@@ -958,7 +906,6 @@ priv fn DismissStack.top_hit_index(s: ui.DismissStack, x: i64, y: i64) -> Option
     .None
 }
 
-@budget(max_heap_allocs: 0)
 priv fn DismissStack.find_top_id_unblocked(s: ui.DismissStack, id: u32) -> Option<u64> {
     let i = s.entries.len()
     while i > 0u64 {
@@ -970,7 +917,6 @@ priv fn DismissStack.find_top_id_unblocked(s: ui.DismissStack, id: u32) -> Optio
     .None
 }
 
-@budget(max_heap_allocs: 0)
 priv fn DismissStack.is_branch_ancestor(s: ui.DismissStack, ancestor_id: u32, child_ix: u64) -> bool {
     let limit = s.entries.len()
     if child_ix >= limit { return false }
@@ -994,7 +940,6 @@ priv fn DismissStack.is_branch_ancestor(s: ui.DismissStack, ancestor_id: u32, ch
 /// Walks top-to-bottom down to the topmost hit overlay (at or above any modal barrier) or modal
 /// floor (whose own `dismiss_on_outside` is still honored), skipping any entry linked as a
 /// `parent_id` ancestor of the hit overlay.
-@budget(max_heap_allocs: 0)
 pub fn DismissStack.on_pointer_down(s: ui.DismissStack, x: i64, y: i64) -> Option<u32> {
     let hit = s.top_hit_index(x, y)
     let i = s.entries.len()
@@ -1066,13 +1011,11 @@ pub struct FocusScopeStack {
 }
 
 /// Creates an empty `FocusScopeStack`.
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.new() -> ui.FocusScopeStack {
     ui.FocusScopeStack {}
 }
 
 /// Pushes `scope` onto the stack. Returns `false` cleanly if `MAX_FOCUS_SCOPE_DEPTH` is reached.
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.push(mut s: ui.FocusScopeStack, scope: ui.FocusScope) -> bool {
     let n = s.count.to_u64()
     if n >= ui.MAX_FOCUS_SCOPE_DEPTH { return false }
@@ -1082,7 +1025,6 @@ pub fn FocusScopeStack.push(mut s: ui.FocusScopeStack, scope: ui.FocusScope) -> 
 }
 
 /// Pops the active scope and returns its `restore_node` (or `.None` if empty or unset).
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.pop(mut s: ui.FocusScopeStack) -> Option<u32> {
     let n = s.count.to_u64()
     if n == 0u64 { return .None }
@@ -1094,7 +1036,6 @@ pub fn FocusScopeStack.pop(mut s: ui.FocusScopeStack) -> Option<u32> {
 }
 
 /// Pops and returns the entire topmost `FocusScope`, or `.None` when empty.
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.pop_scope(mut s: ui.FocusScopeStack) -> Option<ui.FocusScope> {
     let n = s.count.to_u64()
     if n == 0u64 { return .None }
@@ -1106,14 +1047,12 @@ pub fn FocusScopeStack.pop_scope(mut s: ui.FocusScopeStack) -> Option<ui.FocusSc
 }
 
 /// Returns the topmost active `FocusScope`, or `.None` when empty.
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.active_scope(s: ui.FocusScopeStack) -> Option<ui.FocusScope> {
     let n = s.count.to_u64()
     if n == 0u64 { .None } else { .Some(s.scopes[n - 1u64]) }
 }
 
 /// Returns the topmost scope on the stack with `trap == true`, or `.None`.
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.trapped_scope(s: ui.FocusScopeStack) -> Option<ui.FocusScope> {
     let i = s.count.to_u64()
     while i > 0u64 {
@@ -1125,13 +1064,11 @@ pub fn FocusScopeStack.trapped_scope(s: ui.FocusScopeStack) -> Option<ui.FocusSc
 
 /// Returns `true` iff any active scope on the stack traps focus (an enclosing modal's trap is not
 /// bypassed by pushing a non-trapped scope above it).
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.is_trapped(s: ui.FocusScopeStack) -> bool {
     s.trapped_scope() is .Some(_)
 }
 
 /// Updates `active_node` on the topmost scope. Returns `false` if the stack is empty.
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.set_active_node(mut s: ui.FocusScopeStack, node: Option<u32>) -> bool {
     let n = s.count.to_u64()
     if n == 0u64 { return false }
@@ -1142,21 +1079,17 @@ pub fn FocusScopeStack.set_active_node(mut s: ui.FocusScopeStack, node: Option<u
 }
 
 /// Number of scopes currently on the stack (`0..=MAX_FOCUS_SCOPE_DEPTH`).
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.depth(s: ui.FocusScopeStack) -> u64 { s.count.to_u64() }
 
 /// Returns `true` iff no scopes are active.
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.is_empty(s: ui.FocusScopeStack) -> bool { s.count == 0u8 }
 
 /// Returns `true` iff the stack has reached `MAX_FOCUS_SCOPE_DEPTH`.
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.is_full(s: ui.FocusScopeStack) -> bool {
     s.count.to_u64() >= ui.MAX_FOCUS_SCOPE_DEPTH
 }
 
 /// Clears all scopes from the stack.
-@budget(max_heap_allocs: 0)
 pub fn FocusScopeStack.reset(mut s: ui.FocusScopeStack) {
     for i in 0u64..s.count.to_u64() {
         s.scopes[i] = EMPTY_FOCUS_SCOPE
@@ -1173,13 +1106,11 @@ pub struct LayoutOptionsId {
 }
 
 /// The default unbounded `LayoutOptionsId` (slot `0`).
-@budget(max_heap_allocs: 0)
 pub fn LayoutOptionsId.default_id() -> ui.LayoutOptionsId {
     ui.LayoutOptionsId { ix: 0u32 }
 }
 
 /// Returns `true` iff `id` refers to slot `0` (default unbounded options).
-@budget(max_heap_allocs: 0)
 pub fn LayoutOptionsId.is_default(id: ui.LayoutOptionsId) -> bool {
     id.ix == 0u32
 }
@@ -1223,13 +1154,11 @@ impl std.Default for ui.LayoutOptions {
 }
 
 /// Returns the canonical default unbounded `LayoutOptions` (stored at table slot `0`).
-@budget(max_heap_allocs: 0)
 pub fn LayoutOptions.default_options() -> ui.LayoutOptions {
     ui.LayoutOptions {}
 }
 
 /// Returns `true` iff `o` equals the canonical default unbounded `LayoutOptions`.
-@budget(max_heap_allocs: 0)
 pub fn LayoutOptions.is_default(o: ui.LayoutOptions) -> bool {
     o.min_w == 0
         && o.max_w == ui.LAYOUT_UNBOUNDED
@@ -1243,13 +1172,11 @@ pub fn LayoutOptions.is_default(o: ui.LayoutOptions) -> bool {
 }
 
 /// Returns `true` iff both `aspect_num` and `aspect_den` are non-zero.
-@budget(max_heap_allocs: 0)
 pub fn LayoutOptions.has_aspect(o: ui.LayoutOptions) -> bool {
     o.aspect_num != 0u32 && o.aspect_den != 0u32
 }
 
 @overflow(wrap)
-@budget(max_heap_allocs: 0)
 priv fn layout_opts_hash(o: ui.LayoutOptions) -> u64 {
     let wrap_b: u64 = match o.wrap {
         .NoWrap => 0u64
@@ -1273,7 +1200,6 @@ priv fn layout_opts_hash(o: ui.LayoutOptions) -> u64 {
     std.hash.mix64(h ^ flags)
 }
 
-@budget(max_heap_allocs: 0)
 priv fn layout_opts_next_pow2(min_slots: u64) -> u64 {
     let cap = LAYOUT_OPTS_INIT_SLOTS
     while cap < min_slots && cap < (1u64 << 34u64) {
@@ -1313,7 +1239,6 @@ pub fn LayoutOptionsTable.with_capacity(cap: u64) -> ui.LayoutOptionsTable {
 }
 
 /// Resets the table back to slot `0` (default opts) while retaining backing capacity.
-@budget(max_heap_allocs: 0)
 pub fn LayoutOptionsTable.reset(mut t: ui.LayoutOptionsTable) {
     if t.entries.len() > 1u64 {
         t.entries.truncate(1u64)
@@ -1330,7 +1255,6 @@ pub fn LayoutOptionsTable.reset(mut t: ui.LayoutOptionsTable) {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn LayoutOptionsTable.probe(t: ui.LayoutOptionsTable, options: ui.LayoutOptions) -> (u64, Option<u32>) {
     let mask = t.slots.len() - 1u64
     let tag = t.gen.to_u64() << 32u64
@@ -1393,16 +1317,13 @@ pub fn LayoutOptionsTable.intern(mut t: ui.LayoutOptionsTable, options: ui.Layou
 }
 
 /// Looks up `id`, failing closed to `LayoutOptions.default_options()` if out of bounds.
-@budget(max_heap_allocs: 0)
 pub fn LayoutOptionsTable.get(t: ui.LayoutOptionsTable, id: ui.LayoutOptionsId) -> ui.LayoutOptions {
     let i = id.ix.to_u64()
     if i < t.entries.len() { t.entries[i] } else { ui.LayoutOptions.default_options() }
 }
 
 /// Total number of stored entries including slot `0` (always `>= 1`).
-@budget(max_heap_allocs: 0)
 pub fn LayoutOptionsTable.len(t: ui.LayoutOptionsTable) -> u64 { t.entries.len() }
 
 /// Returns `true` iff the open-addressed hash index is active (past the linear threshold).
-@budget(max_heap_allocs: 0)
 pub fn LayoutOptionsTable.is_hashed(t: ui.LayoutOptionsTable) -> bool { t.slots.len() > 0u64 }

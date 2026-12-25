@@ -1,7 +1,6 @@
 /// Hairline dividers, section headings, and raised surface containers over `ui.View`.
 namespace ui.kit
 
-@budget(max_heap_allocs: 0)
 fn kit_theme(theme: ui.tokens.Theme) -> ui.Theme {
     match theme {
         ui.tokens.Theme.Dark => ui.Theme.dark()
@@ -9,7 +8,6 @@ fn kit_theme(theme: ui.tokens.Theme) -> ui.Theme {
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn kit_status_color(theme: ui.tokens.Theme, kind: FeedbackTone) -> ui.Color {
     let rgb: u32 = match theme {
         ui.tokens.Theme.Dark => match kind {

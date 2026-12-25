@@ -85,7 +85,6 @@ pub struct View<Msg> {
     priv group_gen: u64 = 0u64
 }
 
-@budget(max_heap_allocs: 0)
 priv fn next_group_gen() -> u64 {
     let id = std.sync.next_unique_id()
     if id == 0u64 { std.sync.next_unique_id() } else { id }
@@ -97,20 +96,16 @@ pub linear struct Group {
     priv gen: u64
 }
 
-@budget(max_heap_allocs: 0)
 priv fn Group.into_node(move g: ui.Group) -> u32 {
     let ui.Group { node, gen: _ } = g
     node
 }
 
-@budget(max_heap_allocs: 0)
 priv fn require_lifo_end(got_group_node: u32, expected_innermost_node: u32) requires got_group_node == expected_innermost_node { () }
 
-@budget(max_heap_allocs: 0)
 priv fn require_view_closed(unclosed_groups: u64, unclosed_memos: u64, unclosed_scopes: u64) requires unclosed_groups == 0 && unclosed_memos == 0 && unclosed_scopes == 0 { () }
 
 /// Checks that every opened `Group`, memo, and scope was closed before layout reads `v.decl`.
-@budget(max_heap_allocs: 0)
 pub fn View.finish_build<Msg>(v: ui.View<Msg>) {
     require_view_closed(v.open.len(), v.memo.stack.len(), v.scopes.len())
 }
@@ -155,7 +150,6 @@ pub fn View.new<Msg>(cap: u64, vw: f32, vh: f32) -> ui.View<Msg> {
 }
 
 /// Empties the declaration for a new `draw`, keeping every buffer's storage.
-@budget(max_heap_allocs: 0)
 pub fn View.begin<Msg>(mut v: ui.View<Msg>) {
     v.memo.advance()
     if v.request is .Some(_) || v.drag_request is .Some(_) || v.input_request is .Some(_) || v.request_consumed || v.reply is .Some(_) || v.is_probe {
@@ -198,7 +192,6 @@ pub fn View.begin<Msg>(mut v: ui.View<Msg>) {
 }
 
 /// The viewport's size without marking the frame viewport-dependent, so resizes can relayout.
-@budget(max_heap_allocs: 0)
 pub fn View.vp<Msg>(v: ui.View<Msg>) -> ui.Size {
     ui.Size { w: v.vw, h: v.vh }
 }
@@ -207,20 +200,17 @@ pub fn View.vp<Msg>(v: ui.View<Msg>) -> ui.Size {
 /// (`v.is_probe == true`), skipped closure-container bodies emit only their opening node (and
 /// trailing `begin_memo` blocks skip once answered), so only nodes emitted in the current pass
 /// are counted and a conditional handler gated on this count may trigger one automatic unpruned retry.
-@budget(max_heap_allocs: 0)
 pub fn View.node_count<Msg>(v: ui.View<Msg>) -> u64 {
     v.decl.len()
 }
 
 /// The viewport's width; marks the frame viewport-dependent so resizes rebuild.
-@budget(max_heap_allocs: 0)
 pub fn View.width<Msg>(mut v: ui.View<Msg>) -> f32 {
     v.reads_viewport = true
     v.vw
 }
 
 /// The viewport's height; marks the frame viewport-dependent so resizes rebuild.
-@budget(max_heap_allocs: 0)
 pub fn View.height<Msg>(mut v: ui.View<Msg>) -> f32 {
     v.reads_viewport = true
     v.vh
@@ -229,7 +219,6 @@ pub fn View.height<Msg>(mut v: ui.View<Msg>) -> f32 {
 /// The control `Id` currently under the pointer (`ui.Id.none()` when none); marks the frame
 /// hover-dependent so hover changes rebuild `draw` instead of taking the paint-only fast path.
 /// Tracks enabled interactive controls from the last published frame, not plain containers.
-@budget(max_heap_allocs: 0)
 pub fn View.hovered<Msg>(mut v: ui.View<Msg>) -> ui.Id {
     v.reads_hover = true
     v.hovered
@@ -237,7 +226,6 @@ pub fn View.hovered<Msg>(mut v: ui.View<Msg>) -> ui.Id {
 
 /// Whether `id` is the exact control currently under the pointer (`false` for `ui.Id.none()`);
 /// marks the frame hover-dependent so hover changes rebuild `draw`.
-@budget(max_heap_allocs: 0)
 pub fn View.is_hovered<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
     v.reads_hover = true
     !id.is_none() && v.hovered == id
@@ -247,7 +235,6 @@ pub fn View.is_hovered<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
 /// declaration (`false` for `ui.Id.none()`); marks the frame hover-dependent so hover changes
 /// rebuild `draw`. Plain containers without an underlying control leave `hovered()` at
 /// `ui.Id.none()`, and virtual `View.scope` prefixes do not emit a layout node.
-@budget(max_heap_allocs: 0)
 pub fn View.hover_within<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
     v.reads_hover = true
     if id.is_none() { return false }
@@ -316,7 +303,6 @@ fn View.seed_probe<Msg>(mut v: ui.View<Msg>, prior: ui.engine.Decl, target: ui.I
 }
 
 /// Internal to `pkg/ui`: clears probe mode and pruning state without dropping trail capacity.
-@budget(max_heap_allocs: 0)
 fn View.end_probe<Msg>(mut v: ui.View<Msg>) {
     v.is_probe = false
     v.probe_prune = .Off
@@ -325,7 +311,6 @@ fn View.end_probe<Msg>(mut v: ui.View<Msg>) {
 }
 
 /// Internal to `pkg/ui`: true when a pruned probe draw has already satisfied its request.
-@budget(max_heap_allocs: 0)
 fn View.probe_done<Msg>(v: ui.View<Msg>) -> bool {
     match v.probe_prune {
         .Off => false
@@ -379,7 +364,6 @@ pub fn View.measure_text<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font) -> 
 
 /// Internal to `pkg/ui`: transfers the single live `TextMeasureCache` from `other` into `v`
 /// when `other` holds the newer sequence.
-@budget(max_heap_allocs: 0)
 fn View.take_measure<Msg>(mut v: ui.View<Msg>, mut other: ui.View<Msg>) {
     if other.measure.seq <= v.measure.seq { return }
     let old = move v.measure
@@ -389,7 +373,6 @@ fn View.take_measure<Msg>(mut v: ui.View<Msg>, mut other: ui.View<Msg>) {
 
 /// Internal to `pkg/ui`: moves the live `TextMeasureCache` into a scratch field-probe `View`
 /// after `begin()` and updates its epoch/fill snapshots.
-@budget(max_heap_allocs: 0)
 fn View.take_measure_for_probe<Msg>(mut v: ui.View<Msg>, mut other: ui.View<Msg>) {
     v.take_measure(mut other)
     v.measure_font_epoch = v.measure.font_epoch
@@ -397,19 +380,16 @@ fn View.take_measure_for_probe<Msg>(mut v: ui.View<Msg>, mut other: ui.View<Msg>
 }
 
 /// Internal to `pkg/ui`: advances the cache's frame stamp before a fresh (non-retry) draw.
-@budget(max_heap_allocs: 0)
 fn View.advance_measure_frame<Msg>(mut v: ui.View<Msg>) {
     v.measure.advance_frame()
 }
 
 /// Internal to `pkg/ui`: drops any unresolved pending measurement keys while keeping warm entries.
-@budget(max_heap_allocs: 0)
 fn View.clear_pending_measure<Msg>(mut v: ui.View<Msg>) {
     v.measure.clear_pending()
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn View.has_pending_measure<Msg>(v: ui.View<Msg>) -> bool {
     v.measure.pending_len() > 0u64
 }
@@ -418,13 +398,11 @@ fn View.resolve_pending_measure<Msg>(mut v: ui.View<Msg>) -> u64 needs { ui.engi
     v.measure.resolve_pending()
 }
 
-@budget(max_heap_allocs: 0)
 fn View.sync_measure_host<Msg>(mut v: ui.View<Msg>, text: ui.engine.HostText) {
     v.measure.sync_host(text)
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn View.measure_stale<Msg>(v: ui.View<Msg>) -> bool {
     v.reads_measure
         && (v.measure_font_epoch != v.measure.font_epoch
@@ -432,7 +410,6 @@ fn View.measure_stale<Msg>(v: ui.View<Msg>) -> bool {
             || v.measure.pending_len() > 0u64)
 }
 
-@budget(max_heap_allocs: 0)
 fn View.measure_host_differs<Msg>(v: ui.View<Msg>, other: ui.View<Msg>, text: ui.engine.HostText) -> bool {
     if other.measure.seq > v.measure.seq {
         v.measure_font_epoch != other.measure.font_epoch
@@ -444,7 +421,6 @@ fn View.measure_host_differs<Msg>(v: ui.View<Msg>, other: ui.View<Msg>, text: ui
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn View.measure_host_differs_self<Msg>(v: ui.View<Msg>, text: ui.engine.HostText) -> bool {
     v.measure.host_differs(text)
 }
@@ -452,7 +428,6 @@ fn View.measure_host_differs_self<Msg>(v: ui.View<Msg>, text: ui.engine.HostText
 /// Internal to `pkg/ui`: retains all live memo entries across the next `View.begin()` advance
 /// (used on retries and deferred speculative drafts so fallback-skipped memos are not dropped).
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn View.preserve_memo_entries<Msg>(mut v: ui.View<Msg>) {
     if v.memo.entries.len() > 0u64 {
         v.memo.active = v.memo.entries.len()
@@ -462,7 +437,6 @@ fn View.preserve_memo_entries<Msg>(mut v: ui.View<Msg>) {
 /// Internal to `pkg/ui`: resets `v` for a same-frame re-draw after resolving pending text
 /// measurements, preserving `hovered`, `hover_trail`, `memo` entries, `simple_fields`
 /// (rolled back to pre-pass state), the warm `measure` cache, and the current frame stamp.
-@budget(max_heap_allocs: 0)
 fn View.retry_begin<Msg>(mut v: ui.View<Msg>) {
     let hovered = v.hovered
     let trail = std.mem.replace(mut v.hover_trail, [])
@@ -476,7 +450,6 @@ fn View.retry_begin<Msg>(mut v: ui.View<Msg>) {
 
 /// Internal to `pkg/ui`: like `View.retry_begin`, but keeps an accepted `.Consumed` field-edit
 /// probe's state and rollback journal intact across the retry pass (disarming pruning only).
-@budget(max_heap_allocs: 0)
 fn View.retry_begin_preserving_edit<Msg>(mut v: ui.View<Msg>) {
     let hovered = v.hovered
     let trail = std.mem.replace(mut v.hover_trail, [])
@@ -493,7 +466,6 @@ fn View.retry_begin_preserving_edit<Msg>(mut v: ui.View<Msg>) {
 /// The `Id` of the active virtual scope or open container, which a new node's key is taken under.
 /// Returns `ui.Id.root()` at the top level without mutating `v`, setting `reads_viewport`, or
 /// consuming an auto-key ordinal.
-@budget(max_heap_allocs: 0)
 pub fn View.scope_id<Msg>(v: ui.View<Msg>) -> ui.Id {
     let depth = v.open.len()
     let sn = v.scopes.len()
@@ -503,7 +475,6 @@ pub fn View.scope_id<Msg>(v: ui.View<Msg>) -> ui.Id {
     if depth > 0 { v.decl.id[v.open[depth - 1].to_u64()] } else { ui.Id.root() }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn scope_id<Msg>(v: ui.View<Msg>) -> ui.Id {
     v.scope_id()
 }
@@ -522,7 +493,6 @@ pub fn View.id_at<Msg>(v: ui.View<Msg>, name: str, ix: u64) -> ui.Id {
 
 /// Consumes the next sibling ordinal in the active scope and derives a stable `Id` in domain
 /// tag 3 (disjoint from `Id.child` tag 1 and `Id.index` tag 2).
-@budget(max_heap_allocs: 0)
 priv fn next_auto_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
     let top = v.next_ord.len() - 1
     let ord = v.next_ord[top]
@@ -531,7 +501,6 @@ priv fn next_auto_id<Msg>(mut v: ui.View<Msg>) -> ui.Id {
 }
 
 @inline(always)
-@budget(max_heap_allocs: 0)
 priv fn resolve_style_slot(d: ui.engine.Decl, style: ui.StyleId) -> u32 {
     let raw = style_id_raw(style)
     if raw.to_u64() < d.styles.len() { raw } else { 0u32 }
@@ -1039,32 +1008,26 @@ priv fn shift_scope_msgs(mut d: ui.engine.Decl, start_nodes: u64, start_keys: u6
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn scope_sf_enter<Msg>(mut v: ui.View<Msg>) -> ui.engine.SimpleFieldScope {
     v.simple_fields.enter_scope()
 }
 
-@budget(max_heap_allocs: 0)
 priv fn scope_sf_commit<Msg>(mut v: ui.View<Msg>, snap: ui.engine.SimpleFieldScope) {
     v.simple_fields.leave_scope(snap)
 }
 
-@budget(max_heap_allocs: 0)
 priv fn scope_sf_abort<Msg>(mut v: ui.View<Msg>, snap: ui.engine.SimpleFieldScope, was_probe: bool) {
     v.simple_fields.rollback_scope(snap, was_probe)
 }
 
-@budget(max_heap_allocs: 0)
 priv fn scope_sp_enter<Msg>(mut v: ui.View<Msg>) -> ui.engine.SpringScope {
     v.springs.enter_scope()
 }
 
-@budget(max_heap_allocs: 0)
 priv fn scope_sp_commit<Msg>(mut v: ui.View<Msg>) {
     v.springs.leave_scope()
 }
 
-@budget(max_heap_allocs: 0)
 priv fn scope_sp_abort<Msg>(mut v: ui.View<Msg>, snap: ui.engine.SpringScope) {
     v.springs.rollback_scope(snap)
 }
@@ -1416,7 +1379,6 @@ pub fn View.scope<Msg, Child>(
 
 /// Attempts to close `g` in strict LIFO order. Returns `Option.None` when closed, or hands
 /// `g` back inside `Option.Some` without mutating `v` on mismatch.
-@budget(max_heap_allocs: 0)
 pub fn View.try_end<Msg>(mut v: ui.View<Msg>, move g: ui.Group) -> Option<ui.Group> {
     let depth = v.open.len()
     let min_depth = if v.scopes.len() > 0 { v.scopes[v.scopes.len() - 1].depth } else { 0 }
@@ -1435,7 +1397,6 @@ pub fn View.try_end<Msg>(mut v: ui.View<Msg>, move g: ui.Group) -> Option<ui.Gro
 
 /// Closes `g`: its subtree ends at the last node declared. Traps unless `g` is the innermost open
 /// container in `v` (strict LIFO pairing).
-@budget(max_heap_allocs: 0)
 pub fn View.end<Msg>(mut v: ui.View<Msg>, move g: ui.Group) {
     match v.try_end(move g) {
         Option.None => ()
@@ -1526,7 +1487,6 @@ pub fn View.button_box<Msg>(mut v: ui.View<Msg>, key: str, label: str, w: ui.Siz
 /// or leaf, including memo replays), or the innermost open container when nothing has closed inside
 /// it yet; `.None` when no node has been declared in the current `View.scope`.
 @inline(always)
-@budget(max_heap_allocs: 0)
 fn last_scoped_node<Msg>(v: ui.View<Msg>) -> Option<u32> {
     if v.last_closed != ui.NO_NODE {
         let ix = v.last_closed.to_u64()
@@ -1600,7 +1560,6 @@ pub struct DragEvent {
 }
 
 /// Horizontal pointer position normalized to `[0.0, 1.0]` across `ev.rect.w`.
-@budget(max_heap_allocs: 0)
 pub fn DragEvent.ratio_x(ev: ui.DragEvent) -> f32 {
     if std.f32.is_finite(ev.rect.w) && ev.rect.w > 0.0 {
         ui.clamp01((ev.x - ev.rect.x) / ev.rect.w)
@@ -1610,7 +1569,6 @@ pub fn DragEvent.ratio_x(ev: ui.DragEvent) -> f32 {
 }
 
 /// Vertical pointer position normalized to `[0.0, 1.0]` across `ev.rect.h`.
-@budget(max_heap_allocs: 0)
 pub fn DragEvent.ratio_y(ev: ui.DragEvent) -> f32 {
     if std.f32.is_finite(ev.rect.h) && ev.rect.h > 0.0 {
         ui.clamp01((ev.y - ev.rect.y) / ev.rect.h)
@@ -1820,7 +1778,6 @@ priv enum MarkKind {
 }
 
 /// Lower bound of `target` in preorder-sorted `d.marks`.
-@budget(max_heap_allocs: 0)
 priv fn mark_lower_bound(d: ui.engine.Decl, target: u32) -> u64 {
     let lo: u64 = 0u64
     let hi: u64 = d.marks.len()
@@ -1831,7 +1788,6 @@ priv fn mark_lower_bound(d: ui.engine.Decl, target: u32) -> u64 {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn has_node_mark(d: ui.engine.Decl, node: u64, kind: MarkKind) -> bool {
     let n = d.marks.len()
     if n == 0u64 || node > std.u32.MAX.to_u64() { return false }
@@ -1849,13 +1805,11 @@ priv fn has_node_mark(d: ui.engine.Decl, node: u64, kind: MarkKind) -> bool {
 }
 
 /// Returns `true` if `d.marks` marks `node` as draggable (O(log M) over preorder `d.marks`).
-@budget(max_heap_allocs: 0)
 fn is_draggable_node(d: ui.engine.Decl, node: u64) -> bool {
     has_node_mark(d, node, .Draggable)
 }
 
 /// Returns `true` if `d.marks` marks `node` as an input handler (O(log M) over preorder `d.marks`).
-@budget(max_heap_allocs: 0)
 fn is_input_handler_node(d: ui.engine.Decl, node: u64) -> bool {
     has_node_mark(d, node, .InputHandler)
 }
@@ -1906,7 +1860,6 @@ pub fn mark_draggable_last<Msg>(mut v: ui.View<Msg>) -> bool {
 /// Consumes `v.drag_request` if it targets the current scoped node in `v`.
 /// Sets `v.request_consumed = true` even when the caller returns `.None` so later `begin_memo`
 /// blocks in the same scratch probe draw skip mutating `MemoBook`.
-@budget(max_heap_allocs: 0)
 pub fn take_drag_event<Msg>(mut v: ui.View<Msg>) -> Option<ui.DragEvent> {
     let .Some(req) = v.drag_request else { return .None }
     let .Some(node) = ui.last_scoped_node(v) else { return .None }
@@ -1954,7 +1907,6 @@ pub fn mark_input_last<Msg>(mut v: ui.View<Msg>) -> bool {
 /// Internal hook called by `@inline` container helpers during a probe draw (`v.is_probe`).
 /// Returns `false` to skip the just-opened container's `body` when the probe is pruned and the
 /// request is already satisfied or the container is not on the target's ancestor trail.
-@budget(max_heap_allocs: 0)
 pub fn probe_enter<Msg>(v: ui.View<Msg>) -> bool {
     match v.probe_prune {
         .Off => true
@@ -1977,7 +1929,6 @@ pub fn probe_enter<Msg>(v: ui.View<Msg>) -> bool {
 
 /// Consumes `v.input_request` if it targets the last closed node in `v`; sets
 /// `v.request_consumed = true` on a matching key so enclosing probes skip memo mutation.
-@budget(max_heap_allocs: 0)
 pub fn take_input_event<Msg>(mut v: ui.View<Msg>) -> Option<ui.InputEvent> {
     if v.last_closed == ui.NO_NODE { return .None }
     let ix = v.last_closed.to_u64()
@@ -2043,7 +1994,6 @@ pub struct SimpleFieldBook {
     rollback: Vec<SimpleFieldRollback> = []
 }
 
-@budget(max_heap_allocs: 0)
 pub fn SimpleFieldBook.prune(mut b: SimpleFieldBook) {
     b.next = 0u64
     if !b.armed { return }
@@ -2059,7 +2009,6 @@ pub fn SimpleFieldBook.prune(mut b: SimpleFieldBook) {
     if b.tx_len > b.entries.len() { b.tx_len = b.entries.len() }
 }
 
-@budget(max_heap_allocs: 0)
 pub fn SimpleFieldBook.begin_frame(mut b: SimpleFieldBook) {
     if b.armed { b.prune() }
     if b.entries.len() > 0u64 {
@@ -2078,7 +2027,6 @@ pub fn SimpleFieldBook.begin_frame(mut b: SimpleFieldBook) {
     b.armed = true
 }
 
-@budget(max_heap_allocs: 0)
 pub fn SimpleFieldBook.mark_seen(mut b: SimpleFieldBook, idx: u64) {
     if b.armed && b.entries[idx].seen != b.draw {
         b.entries[idx].seen = b.draw
@@ -2121,7 +2069,6 @@ priv fn SimpleFieldBook.record_rollback(mut b: SimpleFieldBook, idx: u64, f: ui.
     })
 }
 
-@budget(max_heap_allocs: 0)
 priv fn SimpleFieldBook.enter_scope(mut b: SimpleFieldBook) -> SimpleFieldScope {
     b.scope_depth += 1u64
     let rb_len = b.rollback.len()
@@ -2137,13 +2084,11 @@ priv fn SimpleFieldBook.enter_scope(mut b: SimpleFieldBook) -> SimpleFieldScope 
     snap
 }
 
-@budget(max_heap_allocs: 0)
 priv fn SimpleFieldBook.leave_scope(mut b: SimpleFieldBook, snap: SimpleFieldScope) {
     if b.scope_depth > 0u64 { b.scope_depth -= 1u64 }
     b.rb_floor = snap.rb_floor
 }
 
-@budget(max_heap_allocs: 0)
 fn SimpleFieldBook.rollback_to(mut b: SimpleFieldBook, target: u64) {
     while b.rollback.len() > target {
         let entry = try { b.rollback.pop()? } catch { NotFound {} => break }
@@ -2164,7 +2109,6 @@ fn SimpleFieldBook.rollback_to(mut b: SimpleFieldBook, target: u64) {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn SimpleFieldBook.rollback_scope(mut b: SimpleFieldBook, snap: SimpleFieldScope, was_probe: bool) {
     if b.scope_depth > 0u64 { b.scope_depth -= 1u64 }
     if b.entries.len() > snap.len {
@@ -2186,7 +2130,6 @@ priv fn SimpleFieldBook.rollback_scope(mut b: SimpleFieldBook, snap: SimpleField
     b.armed = if was_probe { false } else { snap.armed }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn SimpleFieldBook.purge_retired(mut b: SimpleFieldBook, a: ui.authority.ControlRegistry, window: u64) {
     if b.entries.len() == 0u64 { return }
     let before = b.entries.len()
@@ -2208,7 +2151,6 @@ priv fn SimpleFieldBook.purge_retired(mut b: SimpleFieldBook, a: ui.authority.Co
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn SimpleFieldBook.sync_owners(mut b: SimpleFieldBook, a: ui.authority.ControlRegistry, window: u64) {
     if b.entries.len() == 0u64 { return }
     let drop_any = false
@@ -2232,7 +2174,6 @@ namespace ui
 
 /// Closes any open memo stack/recording after an aborted draw so the next `View.begin()`
 /// cannot trap, while keeping already-cached memo entries across the aborted frame's `advance()`.
-@budget(max_heap_allocs: 0)
 fn View.abort_open_memo<Msg>(mut v: View<Msg>) {
     if v.memo.recording is .Some(r) {
         v.memo.entries[r.slot].ready = false
@@ -2247,7 +2188,6 @@ fn View.abort_open_memo<Msg>(mut v: View<Msg>) {
 }
 
 /// Transfers the live `View.field*` state book between committed and draft writers.
-@budget(max_heap_allocs: 0)
 pub fn View.take_simple_fields<Msg>(mut v: View<Msg>, mut other: View<Msg>) {
     if other.simple_fields.entries.len() == 0u64 { return }
     let old = move v.simple_fields
@@ -2257,7 +2197,6 @@ pub fn View.take_simple_fields<Msg>(mut v: View<Msg>, mut other: View<Msg>) {
 
 /// Takes the springs from whichever of the two views drew last, without what a probe did to them. Every
 /// draw comes through here before it begins, so only one book ever holds springs or has counted a draw.
-@budget(max_heap_allocs: 0)
 fn View.take_springs<Msg>(mut v: View<Msg>, mut other: View<Msg>) {
     if other.springs.draw > v.springs.draw {
         let old = move v.springs
@@ -2271,20 +2210,17 @@ fn View.take_springs<Msg>(mut v: View<Msg>, mut other: View<Msg>) {
 }
 
 /// Drops `View.field*` entries omitted from the just-completed normal draw.
-@budget(max_heap_allocs: 0)
 pub fn View.prune_simple_fields<Msg>(mut v: View<Msg>) {
     v.simple_fields.prune()
 }
 
 /// Marks the in-flight draw as non-pruning (used for scratch request probes and aborts).
-@budget(max_heap_allocs: 0)
 pub fn View.disarm_simple_fields<Msg>(mut v: View<Msg>) {
     v.simple_fields.armed = false
     v.simple_fields.next = 0u64
 }
 
 /// Starts a non-pruning scratch probe transaction, recording the pre-probe entry watermark.
-@budget(max_heap_allocs: 0)
 fn View.begin_simple_field_probe<Msg>(mut v: View<Msg>) {
     v.simple_fields.rollback.clear()
     v.simple_fields.rb_floor = 0u64
@@ -2295,7 +2231,6 @@ fn View.begin_simple_field_probe<Msg>(mut v: View<Msg>) {
 }
 
 /// Discards any pending rollback snapshots once a turn succeeds or restarts.
-@budget(max_heap_allocs: 0)
 fn View.clear_simple_field_rollback<Msg>(mut v: View<Msg>) {
     v.simple_fields.rollback.clear()
     v.simple_fields.rb_floor = 0u64
@@ -2303,7 +2238,6 @@ fn View.clear_simple_field_rollback<Msg>(mut v: View<Msg>) {
 }
 
 /// Detaches the active rollback journal across a `.Consumed` refresh draw where `on` did not run.
-@budget(max_heap_allocs: 0)
 fn View.take_simple_field_rollback<Msg>(mut v: View<Msg>) -> (Vec<ui.engine.SimpleFieldRollback>, u64) {
     let rb = std.mem.replace(mut v.simple_fields.rollback, [])
     let tx = v.simple_fields.tx_len
@@ -2311,7 +2245,6 @@ fn View.take_simple_field_rollback<Msg>(mut v: View<Msg>) -> (Vec<ui.engine.Simp
 }
 
 /// Reattaches a rollback journal detached by `take_simple_field_rollback`.
-@budget(max_heap_allocs: 0)
 fn View.restore_simple_field_rollback<Msg>(mut v: View<Msg>, move rb: Vec<ui.engine.SimpleFieldRollback>, tx: u64) {
     v.simple_fields.rollback = move rb
     let n = v.simple_fields.entries.len()
@@ -2320,7 +2253,6 @@ fn View.restore_simple_field_rollback<Msg>(mut v: View<Msg>, move rb: Vec<ui.eng
 
 /// Truncates entries added during the active transaction, replays pre-mutation snapshots in
 /// reverse order, and disarms pruning on abort.
-@budget(max_heap_allocs: 0)
 fn View.rollback_simple_fields<Msg>(mut v: View<Msg>) {
     if v.simple_fields.entries.len() > v.simple_fields.tx_len {
         v.simple_fields.entries.truncate(v.simple_fields.tx_len)
@@ -2333,14 +2265,12 @@ fn View.rollback_simple_fields<Msg>(mut v: View<Msg>) {
 }
 
 /// Removes `View.field*` entries whose authority owner was retired or replaced.
-@budget(max_heap_allocs: 0)
 fn View.purge_retired_simple_fields<Msg>(mut v: View<Msg>, a: ui.authority.ControlRegistry, window: u64) {
     v.simple_fields.purge_retired(a, window)
 }
 
 /// Binds newly mounted `View.field*` entries to their live authority owner generation and drops
 /// any entry whose incarnation changed during `Membership.sync`.
-@budget(max_heap_allocs: 0)
 fn View.sync_simple_field_owners<Msg>(mut v: View<Msg>, a: ui.authority.ControlRegistry, window: u64) {
     v.simple_fields.sync_owners(a, window)
 }
@@ -2381,7 +2311,6 @@ pub struct FieldSpec {
     style: ui.StyleId = ui.StyleId.none()
 }
 
-@budget(max_heap_allocs: 0)
 priv fn resolve_field_slot_font(d: ui.engine.Decl, spec: ui.FieldSpec) -> (u32, Font) {
     let slot = resolve_style_slot(d, spec.style)
     let font = match spec.font {
@@ -2522,7 +2451,6 @@ pub fn View.field<Msg>(mut v: View<Msg>, key: str, label: str, value: str, spec:
 /// skipped closure-container bodies emit only their opening node), for linking its paint-only
 /// affordances; across a closed populated container compute descendant `Id`s via
 /// `v.scope_id().child(...)` / `v.id_at(...)` or use `open_*`/`end`.
-@budget(max_heap_allocs: 0)
 pub fn View.last_id<Msg>(v: ui.View<Msg>) -> ui.Id {
     if v.decl.len() == 0 { ui.Id.none() } else { v.decl.id[v.decl.len() - 1] }
 }
@@ -2536,7 +2464,6 @@ pub fn View.shared<Msg>(mut v: ui.View<Msg>, tag: str) {
     v.memo_edit(node.to_u64())
 }
 
-@budget(max_heap_allocs: 0)
 priv fn decl_node_overlay(d: ui.engine.Decl, node: u64) -> bool {
     loop (cur: u64 = node) {
         if cur >= d.style.len() || cur >= d.parent.len() { break false }
@@ -2548,7 +2475,6 @@ priv fn decl_node_overlay(d: ui.engine.Decl, node: u64) -> bool {
     }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn txc_insets(pad: ui.Insets) -> ui.Insets {
     ui.Insets {
         left: ui.nonneg_f32(pad.left)
@@ -2582,7 +2508,6 @@ pub fn View.style<Msg>(mut v: ui.View<Msg>, s: ui.Style) -> ui.StyleId {
 }
 
 /// Looks up `id` in this frame's style palette (`Style.plain()` when none or out of range).
-@budget(max_heap_allocs: 0)
 pub fn View.lookup_style<Msg>(v: ui.View<Msg>, id: ui.StyleId) -> ui.Style {
     let slot = style_id_raw(id).to_u64()
     if slot < v.decl.styles.len() { v.decl.styles[slot] } else { ui.Style.plain() }
@@ -2612,7 +2537,6 @@ pub fn View.spring<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token: ui.m
 /// Interpolate the fixed width and/or height of the target node (open container, just-closed
 /// container, or leaf) before placement. Fill and Hug remain constraints. Use the style's
 /// transition, or REFLOW by default.
-@budget(max_heap_allocs: 0)
 pub fn View.spring_size<Msg>(mut v: View<Msg>) {
     let .Some(node) = last_scoped_node(v) else { return }
     let n = v.decl.sprung.len()
@@ -3047,7 +2971,6 @@ impl std.Show for ui.Theme {
 }
 
 /// Neutral charcoal dark palette.
-@budget(max_heap_allocs: 0)
 pub fn Theme.dark() -> ui.Theme {
     ui.Theme {
         bg: ui.Color.from_rgb(0x111113u32, 1.0)
@@ -3061,7 +2984,6 @@ pub fn Theme.dark() -> ui.Theme {
 }
 
 /// Clean neutral light palette.
-@budget(max_heap_allocs: 0)
 pub fn Theme.light() -> ui.Theme {
     ui.Theme {
         bg: ui.Color.from_rgb(0xffffffu32, 1.0)

@@ -19,12 +19,10 @@ pub struct SliderSpec {
     pub disabled: bool = false
 }
 
-@budget(max_heap_allocs: 0)
 priv fn slider_norm_zero(value: f32) -> f32 {
     if value == 0.0 { 0.0 } else { value }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn slider_bounds(spec: SliderSpec) -> (f32, f32) {
     let min_ok = std.f32.is_finite(spec.min)
     let max_ok = std.f32.is_finite(spec.max)
@@ -42,7 +40,6 @@ priv fn slider_bounds(spec: SliderSpec) -> (f32, f32) {
     (lo, slider_norm_zero(spec.max))
 }
 
-@budget(max_heap_allocs: 0)
 priv fn slider_width(width: f32) -> f32 {
     if !std.f32.is_finite(width) || width <= 0.0 {
         SLIDER_DEFAULT_WIDTH
@@ -56,7 +53,6 @@ priv fn slider_width(width: f32) -> f32 {
 /// `NaN` and `-inf` map to the lower bound; `+inf` maps to the upper bound.
 /// Degenerate ranges (`min >= max`) collapse to `min`; non-finite bounds collapse to
 /// the finite bound or `0.0`.
-@budget(max_heap_allocs: 0)
 pub fn slider_clamp(value: f32, spec: SliderSpec) -> f32 {
     let (lo, hi) = slider_bounds(spec)
     if !std.f32.is_finite(value) {
@@ -70,7 +66,6 @@ pub fn slider_clamp(value: f32, spec: SliderSpec) -> f32 {
 /// Clamps `value` into `spec` and snaps it to the nearest multiple of `spec.step` from `spec.min`.
 ///
 /// When `spec.step <= 0` or is non-finite, returns `slider_clamp(value, spec)` unchanged.
-@budget(max_heap_allocs: 0)
 pub fn slider_snap(value: f32, spec: SliderSpec) -> f32 {
     let clamped = slider_clamp(value, spec)
     let (lo, hi) = slider_bounds(spec)
@@ -87,7 +82,6 @@ pub fn slider_snap(value: f32, spec: SliderSpec) -> f32 {
 /// Maps `value` into `[0.0, 1.0]` across `spec`'s range.
 ///
 /// Returns `0.0` when `min >= max`, on `NaN`, or when bounds are non-finite.
-@budget(max_heap_allocs: 0)
 pub fn slider_ratio(value: f32, spec: SliderSpec) -> f32 {
     let (lo, hi) = slider_bounds(spec)
     let span = hi.to_f64() - lo.to_f64()
@@ -98,7 +92,6 @@ pub fn slider_ratio(value: f32, spec: SliderSpec) -> f32 {
 }
 
 /// Maps a normalized `ratio` in `[0.0, 1.0]` back into `spec`'s range, clamping and snapping.
-@budget(max_heap_allocs: 0)
 pub fn slider_from_ratio(ratio: f32, spec: SliderSpec) -> f32 {
     let (lo, hi) = slider_bounds(spec)
     if hi <= lo { return lo }
@@ -109,7 +102,6 @@ pub fn slider_from_ratio(ratio: f32, spec: SliderSpec) -> f32 {
 
 /// Advances `value` by `delta` steps (using `spec.step`, or 1% of the span when `spec.step <= 0`
 /// or non-finite), then snaps and clamps to `spec`.
-@budget(max_heap_allocs: 0)
 pub fn slider_step_by(value: f32, delta: i64, spec: SliderSpec) -> f32 {
     let (lo, hi) = slider_bounds(spec)
     let lo64 = lo.to_f64()

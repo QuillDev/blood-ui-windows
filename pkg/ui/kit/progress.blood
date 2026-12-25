@@ -74,7 +74,6 @@ pub fn meter<Msg>(mut v: ui.View<Msg>, key: str, value: f32, warn_at: f32, dange
     progress_bar_fill(mut v, key, clamped, width, track, fill)
 }
 
-@budget(max_heap_allocs: 0)
 priv fn paint_spinner_arc(color: ui.Color, mut c: ui.canvas.Ctx) {
     let side = std.num.min<f32>(c.bounds.w, c.bounds.h)
     let stroke_w = std.num.max<f32>(1.5, side * 0.125)

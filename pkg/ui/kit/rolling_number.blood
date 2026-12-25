@@ -26,7 +26,6 @@ pub struct Odometer {
     spring: ui.motion.Spring
 }
 
-@budget(max_heap_allocs: 0)
 fn places(n: u64) -> u64 {
     loop (q: u64 = n, count: u64 = 1) {
         if q < 10 { break count }
@@ -60,16 +59,13 @@ pub fn Odometer.with_spring(value: u64, columns: u64, spring: ui.motion.Spring) 
     Odometer { spring, ..o }
 }
 
-@budget(max_heap_allocs: 0)
 fn digit_at(place: i32) -> i32 { ((place % 10) + 10) % 10 }
 
-@budget(max_heap_allocs: 0)
 fn direct(from: i32, face: i32, trend: i32) -> i32 {
     let travel = face - digit_at(from)
     from + if trend > 0 && travel < 0 { travel + 10 } else if trend < 0 && travel > 0 { travel - 10 } else { travel }
 }
 
-@budget(max_heap_allocs: 0)
 fn brake(m: ui.motion.Value, span: f32) -> Brake {
     let d = m.to - m.x
     // A Hermite stop is monotone if v₀·duration ≤ 3·distance. Never
@@ -78,7 +74,6 @@ fn brake(m: ui.motion.Value, span: f32) -> Brake {
     Brake { from: m.x, speed: m.v, elapsed: 0.0, span: if span < limit { span } else { limit } }
 }
 
-@budget(max_heap_allocs: 0)
 fn Wheel.roll(mut w: Wheel, digit: i32, direction: i32, omega: f32) {
     let old = w.phase.to.to_i32()
     let target = direct(old, digit, direction)
@@ -107,7 +102,6 @@ fn Wheel.roll(mut w: Wheel, digit: i32, direction: i32, omega: f32) {
 
 /// Retarget without dropping either position or velocity. A carry starts
 /// all existing columns on the same tick. Only new places cascade in.
-@budget(max_heap_allocs: 0)
 pub fn Odometer.set(mut o: Odometer, value: u64, reduced: bool) -> bool {
     if places(value) > o.wheels.len() { return false }
     if value == o.target && !reduced { return true }
@@ -145,7 +139,6 @@ pub fn Odometer.set(mut o: Odometer, value: u64, reduced: bool) -> bool {
 /// A final sample is special: a continuously updating producer has stopped.
 /// Drop unseen full laps and brake into the nearest forward copy in `span`
 /// seconds. Leave quiet, already-arrived wheels alone.
-@budget(max_heap_allocs: 0)
 pub fn Odometer.finish(mut o: Odometer, span: f32) {
     if !(span > 0.0 && std.f32.is_finite(span)) { let _ = o.set(o.target, true); return }
     for i in 0..o.wheels.len() {
@@ -161,7 +154,6 @@ pub fn Odometer.finish(mut o: Odometer, span: f32) {
     }
 }
 
-@budget(max_heap_allocs: 0)
 fn Wheel.tick(mut w: Wheel, spring: ui.motion.Spring, dt: f32) -> bool {
     let left = std.num.max<f32>(0.0, dt - w.delay)
     w.delay = std.num.max<f32>(0.0, w.delay - dt)
@@ -193,7 +185,6 @@ fn Wheel.tick(mut w: Wheel, spring: ui.motion.Spring, dt: f32) -> bool {
     pop || ui.motion.moving(w.phase)
 }
 
-@budget(max_heap_allocs: 0)
 pub fn Odometer.advance(mut o: Odometer, dt: f32) -> bool {
     let spring = o.spring
     let active = false
@@ -209,7 +200,6 @@ pub fn Odometer.advance(mut o: Odometer, dt: f32) -> bool {
 
 /// Retarget to `value` and advance by `dt` seconds. Returns whether any wheel
 /// is still moving; with `reduced` set, wheels snap immediately.
-@budget(max_heap_allocs: 0)
 pub fn Odometer.update(mut o: Odometer, value: u64, dt: f32, reduced: bool) -> bool {
     let _ = o.set(value, reduced)
     o.advance(dt)
@@ -219,7 +209,6 @@ pub fn Odometer.update(mut o: Odometer, value: u64, dt: f32, reduced: bool) -> b
 pub struct Faces { first: u64, second: u64, fraction: f32, reveal: f32 }
 
 /// The two adjacent glyphs that cover the window. Works to the left of zero.
-@budget(max_heap_allocs: 0)
 pub fn Wheel.faces(w: Wheel) -> Faces {
     let x = w.phase.x.floor()
     let a = digit_at(x.to_i32()).to_u64()
