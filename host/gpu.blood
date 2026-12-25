@@ -81,6 +81,8 @@ struct Gpu {
     h: u32 = 0
     target: Picture = Picture {}
     target_frame: u64 = 0
+    target_w: u32 = 0
+    target_h: u32 = 0
     readback: Block = Block {}
 }
 
@@ -96,7 +98,8 @@ struct Frame {
     w: u32
     h: u32
     scale: f32
-    shown: bool
+    /// Whether what is behind the window shows through where nothing is drawn.
+    see: bool = false
 }
 
 fn good(code: i32) fails { Trouble } { if code < 0 { fail .Vulkan } }
@@ -548,7 +551,7 @@ fn Gpu.fit(mut g: Gpu) -> bool needs { std.Unsafe, Win } fails { Trouble } {
 
 /// Matches the picture kept in memory to a size in pixels.
 fn Gpu.fit_target(mut g: Gpu, w: u32, h: u32) needs { std.Unsafe, Win } fails { Trouble } {
-    if g.target.image != 0 && g.readback.size == w.to_u64() * h.to_u64() * 4 && g.w == w && g.h == h { return }
+    if g.target.image != 0 && g.target_w == w && g.target_h == h { return }
     if g.target.image != 0 {
         let _ = call(g.f.drop_frame, g.device, g.target_frame, 0)
         g.drop_picture(g.target)
@@ -557,7 +560,8 @@ fn Gpu.fit_target(mut g: Gpu, w: u32, h: u32) needs { std.Unsafe, Win } fails { 
     g.target = g.picture(BGRA, w, h, 0x11)?
     g.target_frame = g.new_frame(g.target.view, w, h)?
     g.readback = g.block(w.to_u64() * h.to_u64() * 4, 2, 8)?
-    if g.surface == 0 { g.w = w; g.h = h }
+    g.target_w = w
+    g.target_h = h
 }
 
 fn Gpu.draw(g: Gpu, pipeline: u64, from: u64, to: u64) needs { Win } {
@@ -565,11 +569,12 @@ fn Gpu.draw(g: Gpu, pipeline: u64, from: u64, to: u64) needs { Win } {
     let _ = call(g.f.draw, g.commands, 6, to - from, 0, from)
 }
 
-/// Draws a frame. `rows` are the atlas rows that changed. Returns false if there was nothing to draw on.
-fn Gpu.render(mut g: Gpu, f: Frame, atlas: [u8], rows: Option<(u64, u64)>) -> bool needs { std.Unsafe, Win } fails { Trouble } {
+/// Draws a frame, to the window when `shown` or else to memory at `pw` by `ph` pixels. `rows` are the atlas rows that changed.
+/// Returns false if there was nothing to draw on.
+fn Gpu.render(mut g: Gpu, f: Frame, atlas: [u8], rows: Option<(u64, u64)>, shown: bool, pw: u32, ph: u32) -> bool needs { std.Unsafe, Win } fails { Trouble } {
     g.rest()?
     let page: u64 = 0
-    if f.shown {
+    if shown {
         if !g.fit()? { return false }
         let at = g.z.many([0])
         let got = call(g.f.next_image, g.device, g.chain, 1_000_000_000, g.arrived, 0, at)
@@ -578,11 +583,9 @@ fn Gpu.render(mut g: Gpu, f: Frame, atlas: [u8], rows: Option<(u64, u64)>) -> bo
         if got == 1 || got == 2 { return false }
         good(got)?
         page = peek32(at).to_u64()
-    } else {
-        let w = if g.surface != 0 && g.w != 0 { g.w } else { size_limit(round(f.w.to_f32() * f.scale).to_u32()) }
-        let h = if g.surface != 0 && g.h != 0 { g.h } else { size_limit(round(f.h.to_f32() * f.scale).to_u32()) }
-        g.fit_target(w, h)?
-    }
+    } else { g.fit_target(pw, ph)? }
+    let w = if shown { g.w } else { pw }
+    let h = if shown { g.h } else { ph }
     let base = g.lists.at
     let _ = g.z.align(8)
     put<u32>(base, [bits(f.w.to_f32()), bits(f.h.to_f32()), bits(f.scale), g.sent.to_u32()])
@@ -601,68 +604,33 @@ fn Gpu.render(mut g: Gpu, f: Frame, atlas: [u8], rows: Option<(u64, u64)>) -> bo
         g.copy_rows(g.atlas_up.buffer, g.atlas.image, ATLAS.to_u32(), r.0.to_u32(), r.1.to_u32(), true)
     }
     let back = ui.srgb_u8_to_linear(22)
-    let clear = g.z.many([bits(back), bits(back), bits(ui.srgb_u8_to_linear(24)), bits(1.0)])
+    let clear = if f.see { g.z.many([0, 0, 0, 0]) } else { g.z.many([bits(back), bits(back), bits(ui.srgb_u8_to_linear(24)), bits(1.0)]) }
     let info = g.z.start(43)
-    g.z.u64(g.passes[if f.shown { 0u64 } else { 1u64 }]); g.z.u64(if f.shown { g.pages[page].frame } else { g.target_frame })
-    for v in [0u32, 0, g.w, g.h, 1] { g.z.u32(v) }
+    g.z.u64(g.passes[if shown { 0u64 } else { 1u64 }]); g.z.u64(if shown { g.pages[page].frame } else { g.target_frame })
+    for v in [0u32, 0, w, h, 1] { g.z.u32(v) }
     g.z.u64(clear)
     let _ = call(g.f.begin_pass, g.commands, info, 0)
     // The shaders' Y points up and Vulkan's points down, so the view is flipped.
-    let view = g.z.many([0, bits(g.h.to_f32()), bits(g.w.to_f32()), bits(-g.h.to_f32()), 0, bits(1.0)])
+    let view = g.z.many([0, bits(h.to_f32()), bits(w.to_f32()), bits(-h.to_f32()), 0, bits(1.0)])
     let _ = call(g.f.view_port, g.commands, 0, 1, view)
-    let crop = g.z.many([0, 0, g.w, g.h])
+    let crop = g.z.many([0, 0, w, h])
     let _ = call(g.f.crop, g.commands, 0, 1, crop)
     let sets = g.z.list([g.set])
     let _ = call(g.f.use_sets, g.commands, 0, g.layout, 0, 1, sets, 0, 0)
     let hand = g.z.zeros(8)
 
-    let q: u64 = 0
-    let t: u64 = 0
-    let i: u64 = 0
-    let s: u64 = 0
-    let l: u64 = 0
-    loop {
-        let key = DROPPED
-        if q < f.quads.keys.len() { key = std.num.min(key, f.quads.keys[q]) }
-        if t < f.tris.keys.len() { key = std.num.min(key, f.tris.keys[t]) }
-        if i < f.images.keys.len() { key = std.num.min(key, f.images.keys[i]) }
-        if s < f.strokes.keys.len() { key = std.num.min(key, f.strokes.keys[s]) }
-        if l < f.glyphs.keys.len() { key = std.num.min(key, f.glyphs.keys[l]) }
-        if key == DROPPED { break }
-        if q < f.quads.keys.len() && f.quads.keys[q] == key {
-            let end = run_end(f.quads.keys, q)
-            while q < end {
-                let hole = f.quads.items[q].kind == 1
-                let n = q + 1
-                while n < end && (f.quads.items[n].kind == 1) == hole { n += 1 }
-                g.draw(if hole { HOLE } else { QUAD }, q, n)
-                q = n
-            }
+    for s in f.steps() {
+        if s.what == IMAGE {
+            if g.pictures[s.slot].set == 0 { continue }
+            put<u64>(hand, [g.pictures[s.slot].set])
+            let _ = call(g.f.use_sets, g.commands, 0, g.layout, 1, 1, hand, 0, 0)
         }
-        if t < f.tris.keys.len() && f.tris.keys[t] == key { let n = run_end(f.tris.keys, t); g.draw(TRI, t, n); t = n }
-        if i < f.images.keys.len() && f.images.keys[i] == key {
-            let end = run_end(f.images.keys, i)
-            while i < end {
-                let id = f.images.items[i].image
-                let n = i + 1
-                while n < end && f.images.items[n].image == id { n += 1 }
-                let slot = if id & 0x8000_0000 == 0 { id.to_u64() } else { (id & 0x7fff_ffff).to_u64() + PICTURES }
-                let known = slot >= 1 && slot <= PICTURES + OUTSIDE && (id & 0x8000_0000 != 0 || slot <= PICTURES)
-                if known && g.pictures[slot - 1].set != 0 {
-                    put<u64>(hand, [g.pictures[slot - 1].set])
-                    let _ = call(g.f.use_sets, g.commands, 0, g.layout, 1, 1, hand, 0, 0)
-                    g.draw(IMAGE, i, n)
-                }
-                i = n
-            }
-        }
-        if s < f.strokes.keys.len() && f.strokes.keys[s] == key { let n = run_end(f.strokes.keys, s); g.draw(STROKE, s, n); s = n }
-        if l < f.glyphs.keys.len() && f.glyphs.keys[l] == key { let n = run_end(f.glyphs.keys, l); g.draw(GLYPH, l, n); l = n }
+        g.draw(s.what, s.from, s.to)
     }
     let _ = call(g.f.end_pass, g.commands)
-    if !f.shown {
+    if !shown {
         let area = g.z.list([0])
-        for v in [0u32, 0, 1, 0, 0, 1, 0, 0, 0, g.w, g.h, 1] { g.z.u32(v) }
+        for v in [0u32, 0, 1, 0, 0, 1, 0, 0, 0, w, h, 1] { g.z.u32(v) }
         let _ = call(g.f.copy_out, g.commands, g.target.image, 6, g.readback.buffer, 1, area)
         let ready = g.z.start(44)
         for v in [0x1000u32, 0x2000, 0xffff_ffff, 0xffff_ffff] { g.z.u32(v) }
@@ -670,7 +638,7 @@ fn Gpu.render(mut g: Gpu, f: Frame, atlas: [u8], rows: Option<(u64, u64)>) -> bo
         let _ = call(g.f.barrier, g.commands, 0x1000, 0x4000, 0, 0, 0, 1, ready, 0, 0)
     }
     g.sent += 1
-    if !f.shown { g.send(0, 0)?; return true }
+    if !shown { g.send(0, 0)?; return true }
     let ready = g.pages[page].ready
     g.send(g.arrived, ready)?
     let one = g.z.list([ready])
@@ -678,8 +646,8 @@ fn Gpu.render(mut g: Gpu, f: Frame, atlas: [u8], rows: Option<(u64, u64)>) -> bo
     let which = g.z.many([page.to_u32()])
     let info = g.z.start(1_000_001_001)
     g.z.u32(1); g.z.u64(one); g.z.u32(1); g.z.u64(chain); g.z.u64(which); g.z.u64(0)
-    let shown = call(g.f.present, g.queue, info)
-    if shown == 1_000_001_003 || shown == -1_000_001_004 { g.stale = true } else { good(shown)? }
+    let result = call(g.f.present, g.queue, info)
+    if result == 1_000_001_003 || result == -1_000_001_004 { g.stale = true } else { good(result)? }
     true
 }
 

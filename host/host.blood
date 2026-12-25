@@ -10,7 +10,8 @@ pub fn blood_ui_capabilities() -> u64 {
 @export("blood_ui_now_ns")
 pub fn blood_ui_now_ns() -> u64 {
     provide { std.Unsafe } { provide { Win, Words, Reader } {
-        now()
+        // A scripted run keeps its own time, so it comes out the same every time.
+        if scripted() { 0 } else { now() }
     } }
 }
 @target(os: "windows")
@@ -265,8 +266,8 @@ pub fn blood_ui_present_frame(host: u64, quads: [ui.engine.QuadInst], tris: [ui.
             strokes: arrange<ui.engine.StrokeInst>(strokes, MOST_STROKES) { k => let m = std.simd.u32x4.to_array(k.meta); placed_by(m[0], m[2], have) }
             glyphs: Sorted { items: [], keys: [] }
             clips: [clips[i] for i in 0..have]
-            w: s.w, h: s.h, scale: s.full_scale(), shown: shown
-        }, runs, icons, text_bytes)
+            w: s.w, h: s.h, scale: s.full_scale()
+        }, runs, icons, text_bytes, shown)
         h.count_frame(flags)
         us
     } }

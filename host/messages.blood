@@ -114,6 +114,12 @@ fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> need
             h.tell_reader()
             if h.alive() && h.measure() { h.tell_size() }
         }
+        // Only drawings kept in memory need painting again.
+        0x0f => {
+            if s.canvas.at == 0 { return .None }
+            let _ = h.repaint()
+            let _ = Win.validate(window, 0)
+        }
         0x05 => if a != 1 && b & 0xffff_ffff != 0 && h.measure() { h.resized() }
         0x07 => if !s.focused {
             h.edit { mut s => s.focused = true }

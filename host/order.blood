@@ -80,3 +80,56 @@ fn backing(w: f32, h: f32) -> ui.engine.QuadInst {
         fill: std.simd.f32x4.from_array([gray, gray, ui.srgb_u8_to_linear(26), 1.0]).to_f16(), second_ink: none, shadow: none
     }
 }
+
+/// Things of one kind to draw in one go. `slot` is the picture they use.
+@derive(Copy)
+struct Step { what: u64, from: u64, to: u64, slot: u64 = 0 }
+
+/// The whole frame in order. Within a band: quads, triangles, pictures, strokes, then text.
+fn Frame.steps(f: Frame) -> Vec<Step> {
+    let out: Vec<Step> = []
+    let q: u64 = 0
+    let t: u64 = 0
+    let i: u64 = 0
+    let s: u64 = 0
+    let l: u64 = 0
+    loop {
+        let key = DROPPED
+        if q < f.quads.keys.len() { key = std.num.min(key, f.quads.keys[q]) }
+        if t < f.tris.keys.len() { key = std.num.min(key, f.tris.keys[t]) }
+        if i < f.images.keys.len() { key = std.num.min(key, f.images.keys[i]) }
+        if s < f.strokes.keys.len() { key = std.num.min(key, f.strokes.keys[s]) }
+        if l < f.glyphs.keys.len() { key = std.num.min(key, f.glyphs.keys[l]) }
+        if key == DROPPED { break }
+        if q < f.quads.keys.len() && f.quads.keys[q] == key {
+            let end = run_end(f.quads.keys, q)
+            while q < end {
+                let hole = f.quads.items[q].kind == 1
+                let n = q + 1
+                while n < end && (f.quads.items[n].kind == 1) == hole { n += 1 }
+                out.push(Step { what: if hole { HOLE } else { QUAD }, from: q, to: n })
+                q = n
+            }
+        }
+        if t < f.tris.keys.len() && f.tris.keys[t] == key { let n = run_end(f.tris.keys, t); out.push(Step { what: TRI, from: t, to: n }); t = n }
+        if i < f.images.keys.len() && f.images.keys[i] == key {
+            let end = run_end(f.images.keys, i)
+            while i < end {
+                let id = f.images.items[i].image
+                let n = i + 1
+                while n < end && f.images.items[n].image == id { n += 1 }
+                if picture_slot(id) is .Some(slot) { out.push(Step { what: IMAGE, from: i, to: n, slot: slot }) }
+                i = n
+            }
+        }
+        if s < f.strokes.keys.len() && f.strokes.keys[s] == key { let n = run_end(f.strokes.keys, s); out.push(Step { what: STROKE, from: s, to: n }); s = n }
+        if l < f.glyphs.keys.len() && f.glyphs.keys[l] == key { let n = run_end(f.glyphs.keys, l); out.push(Step { what: GLYPH, from: l, to: n }); l = n }
+    }
+    out
+}
+/// Where a picture is kept, counting from 0. The top bit marks one from outside.
+fn picture_slot(id: u32) -> Option<u64> {
+    let n = (id & 0x7fff_ffff).to_u64()
+    if id & 0x8000_0000 != 0 { if n >= 1 && n <= OUTSIDE { .Some(PICTURES + n - 1) } else { .None } }
+    else if n >= 1 && n <= PICTURES { .Some(n - 1) } else { .None }
+}

@@ -68,3 +68,18 @@ fn Host.count_frame(h: Host, flags: u64) needs { std.Unsafe, Win } {
         h.wake(true)
     }
 }
+
+/// Whether the command line asks for a scripted run. Looks without copying, since the app asks the time often.
+fn scripted() -> bool needs { std.Unsafe, Win } {
+    let want = std.bytes.of_str("--headless-render")
+    let w = want.view_of()
+    let p = std.ffi.Ptr.from_raw<u16>(Win.command_line())
+    let i: u64 = 0
+    let same: u64 = 0
+    while p.read_at(i) != 0 {
+        same = if p.read_at(i) == w[same].to_u16() { same + 1 } else if p.read_at(i) == 0x2d { 1 } else { 0 }
+        if same == w.len() { return true }
+        i += 1
+    }
+    false
+}

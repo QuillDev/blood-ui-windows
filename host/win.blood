@@ -55,7 +55,6 @@ pub shareable extern service Win {
     @target(os: "windows") fn maximized(w: u64) -> i32 = "IsZoomed";
     @target(os: "windows") fn foreground() -> u64 = "GetForegroundWindow";
     @target(os: "windows") fn hide_from_capture(w: u64, how: u32) -> i32 = "SetWindowDisplayAffinity";
-    @target(os: "windows") fn layered(w: u64, key: u32, alpha: u8, flags: u32) -> i32 = "SetLayeredWindowAttributes";
     @target(os: "windows") fn validate(w: u64, r: u64) -> i32 = "ValidateRect";
 
     @target(os: "windows") fn next_message(mut m: Message, w: u64, first: u32, last: u32, how: u32) -> i32 = "PeekMessageW";
@@ -125,6 +124,19 @@ pub shareable extern service Win {
     @target(os: "windows") fn to_screen(w: u64, mut p: Point) -> i32 = "ClientToScreen";
     @target(os: "windows") fn to_client(w: u64, mut p: Point) -> i32 = "ScreenToClient";
     @indirect fn ask(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64;
+    @target(os: "windows") fn get_dc(w: u64) -> u64 = "GetDC";
+    @target(os: "windows") fn release_dc(w: u64, dc: u64) -> i32 = "ReleaseDC";
+    @target(os: "windows") fn new_dc(like: u64) -> u64 = "CreateCompatibleDC";
+    @target(os: "windows") fn delete_dc(dc: u64) -> i32 = "DeleteDC";
+    @target(os: "windows") fn new_dib(dc: u64, info: BitmapInfo, how: u32, mut at: u64, file: u64, from: u32) -> u64 = "CreateDIBSection";
+    @target(os: "windows") fn select(dc: u64, what: u64) -> u64 = "SelectObject";
+    @target(os: "windows") fn delete_object(what: u64) -> i32 = "DeleteObject";
+    @target(os: "windows") fn gdi_flush() -> i32 = "GdiFlush";
+    @target(os: "windows") fn blit(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, fx: i32, fy: i32, how: u32) -> i32 = "BitBlt";
+    @target(os: "windows") fn update_layered(w: u64, screen: u64, at: u64, size: Point, from: u64, corner: Point, key: u32, mut mix: u32, how: u32) -> i32 = "UpdateLayeredWindow";
+    @target(os: "windows") fn extend_frame(w: u64, by: Rect) -> i32 = "DwmExtendFrameIntoClientArea";
+    @target(os: "windows") fn wait_screen() -> i32 = "DwmFlush";
+    @target(os: "windows") fn setting(@ptr name: [u16], @ptr mut out: [u16], n: u32) -> u32 = "GetEnvironmentVariableW";
     @target(os: "windows") fn command_line() -> u64 = "GetCommandLineW";
     @target(os: "windows") fn set_error(e: u32) = "SetLastError";
     @target(os: "windows") fn com_start(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
@@ -137,6 +149,7 @@ pub shareable extern service Win {
     @indirect fn reach(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64, i: u64, j: u64, k: u64, l: u64, m: u64, n: u64, o: u64, p: u64, q: u64, r: u64, s: u64, t: u64) -> i32;
     fn release(p: u64) = "free";
     fn calloc(n: u64, size: u64) -> u64 = "calloc";
+    fn copy(to: u64, from: u64, n: u64) -> u64 = "memcpy";
     fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memcpy";
     fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy";
     @indirect fn live(f: u64, host: u64, e: ui.engine.HostEvent, ctx: u64) -> u64;

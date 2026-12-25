@@ -2,11 +2,11 @@
 
 The Windows half of [Blood](https://github.com/anomalyco/blood)'s `ui` library, written in Blood instead of C.
 
-`ui` draws windows, buttons and text. On Windows its bottom layer is C, using DirectX 12. This replaces that layer with Blood code that calls Windows directly and draws with Vulkan. Programs don't change.
+`ui` draws windows, buttons and text. On Windows its bottom layer is C, using DirectX 12. This replaces that layer with Blood code that calls Windows directly and draws with Vulkan, or on the processor when there is no Vulkan. Programs don't change.
 
 ## Try it
 
-You need Blood 0.0.22, the Windows SDK, and a graphics driver with Vulkan.
+You need Blood 0.0.22, and the Windows SDK.
 
 ```
 blood pkg lock
@@ -37,11 +37,16 @@ Windows, panels, full screen, mouse, keyboard, input methods, clipboard, hotkeys
 - `counter` and `gallery` match pixel for pixel
 - a frame with every kind of shape differs in 3 of 504,000 pixels, by one shade
 
+Drawn on the processor, the answers are the same and no pixel is more than 2 shades out of 255 away. Set `BLOOD_UI_FORCE_WARP=1` to ask for it, as with the C host.
+
+Overlays, and windows that ignore the mouse, let the desktop show through where nothing is drawn.
+
 ## What doesn't, yet
 
 - It has only run under Wine, not on a real Windows PC.
-- Windows are always solid. The C host can let the desktop show through.
-- Without Vulkan nothing is drawn. The C host falls back to drawing in software.
+- Windows' backdrop showing through an ordinary window is written but untested, because Wine has no backdrop.
+- An ordinary window whose first frame is solid stays solid. The C host lets it change later.
+- Starting over after losing the graphics card is written but untested.
 - Pressing things from a screen reader is written but untested, because Wine can't do it.
 - Only 64-bit Intel and AMD.
 

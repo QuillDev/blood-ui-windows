@@ -6,6 +6,10 @@ const WAKE: u32 = 0x8001
 const FRAME: u64 = 8_333_333
 const BIGGEST: u32 = 16_384
 
+/// Whether the window hides everything behind it. Decided by its first frame.
+@repr(u32) @derive(Copy, Eq)
+enum Solid { Unknown, Yes, No }
+
 @repr(C) @derive(Copy)
 struct Shell {
     lock: u64
@@ -59,8 +63,14 @@ struct Shell {
     gpu: u64
     /// The text engine, in a box, opened the first time text is measured or drawn.
     text: u64
-    /// When to try the card again after losing it.
-    retry: u64
+    /// The renderer that needs no graphics card, in a box. 0 unless it is in use.
+    plain: u64
+    /// How often the card has been lost lately.
+    losses: u32
+    solid: Solid
+    /// Windows mixes this window with what is behind it, pixel by pixel.
+    layered: bool
+    canvas: Canvas
 
     /// What screen readers see. See `reader.blood`.
     reader: u64
@@ -237,6 +247,8 @@ fn Host.dress(h: Host) needs { std.Unsafe, Win } {
     let s = h.read()
     if s.headless || s.window == 0 { return }
     let _ = Win.frame_look(s.window, 20, if s.light { 0 } else { 1 }, 4)
+    // Lets the backdrop reach under the whole drawing, not only the title bar.
+    if !s.layered { let _ = Win.extend_frame(s.window, Rect { left: -1, top: -1, right: -1, bottom: -1 }) }
     let _ = Win.frame_look(s.window, 38, if s.overlay { 1 } else { 2 }, 4)
 }
 
@@ -284,6 +296,12 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
         g.close()
         h.edit { mut s => s.gpu = 0 }
     }
+    if s.plain != 0 {
+        let p = std.hot.box_into_inner<Plain>(s.plain)
+        p.close()
+        h.edit { mut s => s.plain = 0 }
+    }
+    s.canvas.drop()
     if s.text != 0 {
         let t = std.hot.box_into_inner<Text>(s.text)
         t.close()

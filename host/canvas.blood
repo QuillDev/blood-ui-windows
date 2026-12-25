@@ -1,0 +1,58 @@
+/// Shows a finished drawing from memory. Used without Vulkan, and for windows the desktop shows through, which Vulkan can't do on Windows.
+namespace host
+
+@repr(C) @derive(Copy)
+struct BitmapInfo { size: u32 = 40, w: i32, h: i32, planes: u16 = 1, depth: u16 = 32, how: u32 = 0, bytes: u32 = 0, x: i32 = 0, y: i32 = 0, used: u32 = 0, key: u32 = 0, colours: u32 = 0 }
+/// Memory Windows can copy to the screen, `at` being its first pixel.
+@repr(C) @derive(Copy)
+struct Canvas { dc: u64 = 0, bitmap: u64 = 0, at: u64 = 0, w: u32 = 0, h: u32 = 0 }
+
+fn Canvas.drop(c: Canvas) needs { Win } {
+    if c.dc != 0 { let _ = Win.delete_dc(c.dc) }
+    if c.bitmap != 0 { let _ = Win.delete_object(c.bitmap) }
+}
+/// Makes the window's canvas the size asked for.
+fn Host.canvas(h: Host, w: u32, tall: u32) -> Canvas needs { std.Unsafe, Win } {
+    let old = h.read().canvas
+    if old.at != 0 && old.w == w && old.h == tall { return old }
+    old.drop()
+    let c = Canvas { dc: Win.new_dc(0), w: w, h: tall }
+    let at: u64 = 0
+    // A negative height puts the first row at the top.
+    c.bitmap = Win.new_dib(c.dc, BitmapInfo { w: w.to_i32(), h: -tall.to_i32() }, 0, mut at, 0, 0)
+    c.at = at
+    if c.bitmap != 0 { let _ = Win.select(c.dc, c.bitmap) }
+    h.edit { mut s => s.canvas = c }
+    c
+}
+
+/// Copies the pixels at `from` to the window.
+fn Host.show(h: Host, from: u64, w: u32, tall: u32) -> bool needs { std.Unsafe, Win } {
+    let c = h.canvas(w, tall)
+    if c.at == 0 || from == 0 { return false }
+    let _ = Win.gdi_flush()
+    let _ = Win.copy(c.at, from, w.to_u64() * tall.to_u64() * 4)
+    let ok = h.repaint()
+    // Keeps a moving window in step with the screen.
+    if h.read().animating { let _ = Win.wait_screen() }
+    ok
+}
+fn Host.repaint(h: Host) -> bool needs { std.Unsafe, Win } {
+    let s = h.read()
+    let c = s.canvas
+    if c.at == 0 { return false }
+    // Full strength, with each pixel's own alpha.
+    let mix: u32 = 0x01ff_0000
+    if s.layered { return Win.update_layered(s.window, 0, 0, Point { x: c.w.to_i32(), y: c.h.to_i32() }, c.dc, Point {}, 0, mut mix, 2) != 0 }
+    let to = Win.get_dc(s.window)
+    let ok = Win.blit(to, 0, 0, c.w.to_i32(), c.h.to_i32(), c.dc, 0, 0, 0x00cc_0020) != 0
+    let _ = Win.release_dc(s.window, to)
+    ok
+}
+
+/// Whether nothing behind the pixels could show.
+fn opaque(at: u64, n: u64) -> bool needs { std.Unsafe } {
+    let p = std.ffi.Ptr.from_raw<u32>(at)
+    for i in 0..n { if p.read_at(i) >> 24 != 255 { return false } }
+    true
+}
