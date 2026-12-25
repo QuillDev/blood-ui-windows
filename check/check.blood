@@ -1,0 +1,74 @@
+namespace check
+
+fn say(what: str, v: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$what: $v\n") ?? () }
+fn bytes(s: str) -> Vec<u8> { std.bytes.of_str(s).view_of().to_vec() }
+
+/// Every event waiting, as its kind, modifiers and two numbers. Ticks are left out, since they come with time.
+fn events(host: u64) -> str needs { ui.WindowHost } {
+    let ev: Vec<ui.engine.HostEvent> = Vec.filled(64, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    let out = ""
+    for _ in 0..4u64 {
+        let n = ui.WindowHost.poll(host, 30, mut ev)
+        for i in 0..n { let e = ev[i]; if e.kind != 1 { out.push(" ${e.kind}/${e.mods}/${e.a}/${e.b}") } }
+    }
+    out
+}
+
+fn numbers(host: u64) needs { ui.WindowHost, std.sys.Stdio } {
+    let m: Vec<f32> = Vec.filled(4, 0.0)
+    for face in [0u64, 3, 4, 5, 6, 7, 40] {
+        let n = ui.WindowHost.font_metrics(host, 13.0, face, mut m)
+        say("metrics $face", "$n ${m[0]} ${m[1]} ${m[2]} ${m[3]}")
+    }
+    for text in ["", "Hello", "Tiếng Việt", "日本語 mixed", "😀 ok", "a  b", "fi ffl AV To"] {
+        say("width $text", "${ui.WindowHost.measure_text(host, bytes(text), 13.0, 0, bytes(""))} ${ui.WindowHost.measure_text(host, bytes(text), 21.5, 3, bytes("Arial"))}")
+    }
+    say("font by name", "${ui.WindowHost.font(host, 20, bytes("Arial"), 3)}")
+    say("font missing", "${ui.WindowHost.font(host, 21, bytes("No Such Font"), 0)}")
+    say("font reserved", "${ui.WindowHost.font(host, 7, bytes("Arial"), 0)}")
+    say("width named", "${ui.WindowHost.measure_text(host, bytes("Hello"), 13.0, 20, bytes(""))}")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { ui.WindowHost } {
+        let quiet = ui.WindowHost.open(200, 100, bytes("Quiet"), 0x100)
+        let none: Vec<u8> = []
+        numbers(quiet)
+        let _ = ui.WindowHost.post_event(quiet, 8, 0, 0, 65)
+        let _ = ui.WindowHost.post_event(quiet, 10, 0, 0, 0)
+        say("quiet events", events(quiet))
+        say("quiet adopt", if ui.WindowHost.adopt(quiet) == quiet { "same" } else { "other" })
+        say("after adopt", events(quiet))
+        say("quiet size", "${ui.WindowHost.read_pixels(quiet, mut none)}")
+        say("scale", "${ui.WindowHost.set_ui_scale(quiet, 5000)} ${ui.WindowHost.ui_scale(quiet)}")
+        say("close", "${ui.WindowHost.close(quiet)} ${ui.WindowHost.close(quiet)}")
+        say("closed poll", events(quiet))
+
+        let w = ui.WindowHost.open(300, 200, bytes("Check"), 0)
+        say("opened", if w == 0 { "no" } else { "yes" })
+        say("first events", events(w))
+        let d: Vec<ui.DisplayMetrics> = [ui.DisplayMetrics.zero()]
+        say("screen", "${ui.WindowHost.window_display(w, mut d)} ${std.simd.f32x4.to_array(d[0].frame)[2]} ${std.simd.f32x4.to_array(d[0].visible)[3]} ${d[0].scale} ${d[0].flags}")
+        say("pointer screen", "${ui.WindowHost.display_at_pointer(w, mut d)} ${d[0].flags}")
+        say("hotkeys", "${ui.WindowHost.register_hotkey(w, 1, 0x4b, 3)} ${ui.WindowHost.register_hotkey(w, 0, 0x4b, 3)} ${ui.WindowHost.unregister_hotkey(w, 1)} ${ui.WindowHost.unregister_hotkey(w, 1)}")
+        let xy: Vec<f32> = [0.0, 0.0]
+        say("move", "${ui.WindowHost.set_panel_origin(w, 120.0, 90.0)} ${ui.WindowHost.panel_origin(w, mut xy)} ${xy[0]} ${xy[1]}")
+        say("off screen", "${ui.WindowHost.set_panel_origin(w, 90000.0, 90.0)} ${ui.WindowHost.panel_origin(w, mut xy)} ${xy[0]} ${xy[1]}")
+        ui.WindowHost.set_logical_size(w, 400, 260)
+        say("pixels", "${ui.WindowHost.read_pixels(w, mut none)}")
+        say("least size", "${ui.WindowHost.set_min_size(w, 500.0, 100.0)} ${ui.WindowHost.read_pixels(w, mut none)}")
+        say("resize events", events(w))
+        say("cursor", "${ui.WindowHost.set_cursor(w, 1)} ${ui.WindowHost.set_cursor(w, 9)}")
+        say("title", "${ui.WindowHost.set_title(w, bytes("Chéck"))} ${ui.WindowHost.set_theme(w, 1)} ${ui.WindowHost.set_window_level(w, 1)} ${ui.WindowHost.set_window_level(w, 9)}")
+        say("private", "${ui.WindowHost.set_screen_share_private(w, 2)}")
+        let text: Vec<u8> = Vec.filled(64, 0)
+        say("copy", "${ui.WindowHost.clipboard_write(w, bytes("héllo 日本"))} ${ui.WindowHost.clipboard_read(w, mut none)} ${ui.WindowHost.clipboard_read(w, mut text)}")
+        say("pasted", std.text.from_utf8_lossy(text.view_of()[0..13]))
+        say("compose", "${ui.WindowHost.set_ime_cursor(w, [ui.ImeCursor.at(ui.Rect { x: 5.0, y: 5.0, w: 1.0, h: 16.0 }, 0, 0)])} ${ui.WindowHost.ime_preedit(w, mut text)} ${ui.WindowHost.ime_commit(w, mut text)}")
+        say("hide", "${ui.WindowHost.set_visible(w, 0)} ${ui.WindowHost.set_visible(w, 0)} ${ui.WindowHost.set_visible(w, 1)}")
+        say("fullscreen", "${ui.WindowHost.toggle_fullscreen(w)} ${ui.WindowHost.toggle_fullscreen(w)}")
+        say("size after", "${ui.WindowHost.read_pixels(w, mut none)}")
+        say("close window", "${ui.WindowHost.close(w)}")
+    }
+    0
+}

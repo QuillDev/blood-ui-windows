@@ -1,0 +1,13 @@
+/// Calls the host directly and prints what it answers, to compare with the original.
+Package {
+    name: "check"
+    version: "0.1.0"
+    entry: "check.main"
+    caps: [.Stdio]
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "host", allow_ffi: true }
+    ]
+    ffi: Ffi {}
+}

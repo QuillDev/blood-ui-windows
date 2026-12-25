@@ -3,7 +3,9 @@ namespace host
 
 @target(os: "windows")
 @export("blood_ui_capabilities")
-pub fn blood_ui_capabilities() -> u64 { ui.CAP_TRIS | ui.CAP_EXTERNAL_TEX | ui.CAP_UI_SCALE | ui.CAP_LAYER_OVERLAY | ui.CAP_SCREEN_SHARE_PRIV }
+pub fn blood_ui_capabilities() -> u64 {
+    ui.CAP_TRIS | ui.CAP_HOTKEYS | ui.CAP_EXTERNAL_TEX | ui.CAP_UI_SCALE | ui.CAP_PANEL_ORIGIN | ui.CAP_LAYER_OVERLAY | ui.CAP_SCREEN_SHARE_PRIV | ui.CAP_IME
+}
 @target(os: "windows")
 @export("blood_ui_now_ns")
 pub fn blood_ui_now_ns() -> u64 {
@@ -34,7 +36,39 @@ pub fn blood_ui_close(host: u64) -> u64 {
 }
 @target(os: "windows")
 @export("blood_ui_adopt")
-pub fn blood_ui_adopt(_host: u64) -> u64 { 0 }
+pub fn blood_ui_adopt(host: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if s.in_live { return 0 }
+        if !s.headless && s.thread != Win.thread() { Win.set_error(5); return 0 }
+        for id in s.hotkeys { if id != 0 && s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
+        h.cancel_ime()
+        let arrow = Win.load_cursor(0, 32_512)
+        h.edit { mut s =>
+            s.hotkeys = [0; 16]
+            s.cursor = arrow
+            s.half = 0
+            s.mods = 0
+            s.ime = ui.ImeCursor.inactive()
+        }
+        let at = now()
+        h.inbox { mut q =>
+            // Only a quit carries over to the new owner.
+            for i in 0..q.count { let e = q.ring[q.slot(i)]; if e.kind == QUIT { q.quit = true; q.quit_mods = q.quit_mods | e.mods; q.quit_at = e.t_ns } }
+            q.count = 0
+            q.preedit_len = 0
+            q.commit_count = 0
+            q.custom = true
+            q.settle_quit()
+            let _ = q.push(event(RESIZE, 0, (s.w * 16).to_i32(), (s.h * 16).to_i32(), at))
+            let _ = q.push(event(if s.headless || s.focused { FOCUS } else { BLUR }, 0, 0, 0, at))
+        }
+        h.wake(false)
+        host
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_set_visible")
 pub fn blood_ui_set_visible(host: u64, visible: u64) -> u64 {
@@ -136,7 +170,15 @@ pub fn blood_ui_set_cursor(host: u64, kind: u32) -> u64 {
 }
 @target(os: "windows")
 @export("blood_ui_set_overlay_hits")
-pub fn blood_ui_set_overlay_hits(_host: u64, _rects: [ui.engine.ClipRect], _blocking_len: u64) -> u64 { 0 }
+pub fn blood_ui_set_overlay_hits(host: u64, rects: [ui.engine.ClipRect], blocking_len: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let _ = s
+        if blocking_len > rects.len() || rects.len() > ui.OVERLAY_HIT_CAP { 0 } else { 1 }
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_toggle_fullscreen")
 pub fn blood_ui_toggle_fullscreen(host: u64) -> u64 {
@@ -353,10 +395,28 @@ pub fn blood_ui_read_pixels(host: u64, mut dst: [u8]) -> u64 {
 }
 @target(os: "windows")
 @export("blood_ui_display_at_pointer")
-pub fn blood_ui_display_at_pointer(_host: u64, mut _out: [ui.DisplayMetrics]) -> u64 { 0 }
+pub fn blood_ui_display_at_pointer(host: u64, mut out: [ui.DisplayMetrics]) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let p = Point {}
+        if s.headless || out.len() == 0 || Win.cursor_at(mut p) == 0 { return 0 }
+        let at = (p.y.to_u32().to_u64() << 32) | p.x.to_u32().to_u64()
+        if describe(Win.screen_at(at, 2), s.window) is .Some(d) { out[0] = d; 1 } else { 0 }
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_window_display")
-pub fn blood_ui_window_display(_host: u64, mut _out: [ui.DisplayMetrics]) -> u64 { 0 }
+pub fn blood_ui_window_display(host: u64, mut out: [ui.DisplayMetrics]) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if s.window == 0 || out.len() == 0 { return 0 }
+        if describe(Win.screen_of(s.window, 2), s.window) is .Some(d) { out[0] = d; 1 } else { 0 }
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_set_ui_scale")
 pub fn blood_ui_set_ui_scale(host: u64, scale_milli: u64) -> u64 {
@@ -384,10 +444,33 @@ pub fn blood_ui_ui_scale(host: u64) -> f32 {
 }
 @target(os: "windows")
 @export("blood_ui_register_hotkey")
-pub fn blood_ui_register_hotkey(_host: u64, _id: u64, _key_code: u64, _mods: u64) -> u64 { 0 }
+pub fn blood_ui_register_hotkey(host: u64, id: u64, key_code: u64, mods: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if id == 0 || id > 0xbfff || key_code > 0xffff_ffff { return 0 }
+        h.drop_key(id.to_u32())
+        let .Some(free) = h.read().hotkeys.find_index({ k => k == 0 }) else { return 0 }
+        let m = mods.to_u32()
+        // `ui`'s command key is Control here, and its control key is the Windows key. The last bit stops repeats.
+        let how = 0x4000 | (if m & CMD != 0 { 2 } else { 0 }) | (if m & SHIFT != 0 { 4 } else { 0 }) | (if m & OPT != 0 { 1 } else { 0 }) | (if m & CTRL != 0 { 8 } else { 0 })
+        if s.window != 0 && Win.add_hotkey(s.window, id.to_i32(), how, key_code.to_u32()) == 0 { return 0 }
+        h.edit { mut s => s.hotkeys[free] = id.to_u32() }
+        1
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_unregister_hotkey")
-pub fn blood_ui_unregister_hotkey(_host: u64, _id: u64) -> u64 { 0 }
+pub fn blood_ui_unregister_hotkey(host: u64, id: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let _ = s
+        if id != 0 && id <= 0xbfff && h.drop_key(id.to_u32()) { 1 } else { 0 }
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_set_glass")
 pub fn blood_ui_set_glass(_host: u64, _knobs: [ui.GlassKnobs]) -> u64 { 0 }
@@ -444,10 +527,36 @@ pub fn blood_ui_panel_has_key_focus(host: u64) -> u64 {
 }
 @target(os: "windows")
 @export("blood_ui_panel_origin")
-pub fn blood_ui_panel_origin(_host: u64, mut _xy_out: [f32]) -> u64 { 0 }
+pub fn blood_ui_panel_origin(host: u64, mut xy_out: [f32]) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if xy_out.len() < 2 { return 0 }
+        let r = Rect {}
+        if s.window != 0 && Win.window_rect(s.window, mut r) != 0 { xy_out[0] = r.left.to_f32() / s.scale; xy_out[1] = r.top.to_f32() / s.scale; return 1 }
+        xy_out[0] = s.x
+        xy_out[1] = s.y
+        if s.has_origin { 1 } else { 0 }
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_set_panel_origin")
-pub fn blood_ui_set_panel_origin(_host: u64, _x: f32, _y: f32) -> u64 { 0 }
+pub fn blood_ui_set_panel_origin(host: u64, x: f32, y: f32) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if !std.f32.is_finite(x) || !std.f32.is_finite(y) { return 0 }
+        h.edit { mut s => s.has_origin = true; s.x = x; s.y = y }
+        let r = Rect {}
+        if s.window == 0 || Win.window_rect(s.window, mut r) == 0 { return 1 }
+        let to = Rect { left: round(x * s.scale), top: round(y * s.scale), right: round(x * s.scale) + r.right - r.left, bottom: round(y * s.scale) + r.bottom - r.top }
+        // Never off every screen.
+        if Win.screen_under(to, 0) != 0 { let _ = Win.place_window(s.window, 0, to.left, to.top, 0, 0, 0x15) }
+        1
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_hide_to_app")
 pub fn blood_ui_hide_to_app(_host: u64, _target_pid: i32) -> u64 { 0 }
@@ -468,13 +577,48 @@ pub fn blood_ui_a11y_update(_host: u64, _nodes: [ui.engine.A11yNode], _removed: 
 pub fn blood_ui_a11y_announce(_host: u64, _text: [u8], _polite: u64) -> u64 { 0 }
 @target(os: "windows")
 @export("blood_ui_set_ime_cursor")
-pub fn blood_ui_set_ime_cursor(_host: u64, _cursor: [ui.ImeCursor]) -> u64 { 0 }
+pub fn blood_ui_set_ime_cursor(host: u64, cursor: [ui.ImeCursor]) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if cursor.len() == 0 { return 0 }
+        let next = cursor[0]
+        h.edit { mut s => s.ime = next }
+        if next.active != 0 { h.place_ime() } else {
+            h.inbox { mut q => q.preedit_len = 0 }
+            if s.ime.active != 0 { h.cancel_ime() }
+        }
+        1
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_ime_preedit")
-pub fn blood_ui_ime_preedit(_host: u64, mut _out: [u8]) -> u64 { 0 }
+pub fn blood_ui_ime_preedit(host: u64, mut out: [u8]) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let _ = s
+        h.inbox { mut q =>
+            let n = whole(q.preedit[0..q.preedit_len], out.len())
+            for i in 0..n { out[i] = q.preedit[i] }
+            if n < out.len() { out[n] = 0 }
+            n
+        }
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_ime_commit")
-pub fn blood_ui_ime_commit(_host: u64, mut _out: [u8]) -> u64 { 0 }
+pub fn blood_ui_ime_commit(host: u64, mut out: [u8]) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        let _ = s
+        h.inbox { mut q => q.read_commit(mut out) }
+    } }
+}
 @target(os: "windows")
 @export("blood_ui_watch_fd")
 pub fn blood_ui_watch_fd(_host: u64, _fd: i32, _event_kind: u32) -> u64 { 0 }

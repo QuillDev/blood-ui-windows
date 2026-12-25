@@ -287,3 +287,11 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
     if s.com { Win.com_stop() }
     h.edit { mut s => s.window = 0; s.wake_event = 0 }
 }
+
+fn Host.drop_key(h: Host, id: u32) -> bool needs { std.Unsafe, Win } {
+    let s = h.read()
+    let .Some(i) = s.hotkeys.find_index({ k => k == id }) else { return false }
+    if s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) }
+    h.edit { mut s => s.hotkeys[i] = 0 }
+    true
+}

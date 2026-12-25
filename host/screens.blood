@@ -1,0 +1,18 @@
+/// Where a screen is and how much of it is free, in points.
+namespace host
+
+fn in_points(r: Rect, k: f32) -> simd<f32, 4> {
+    std.simd.f32x4.from_array([r.left.to_f32() / k, r.top.to_f32() / k, (r.right - r.left).to_f32() / k, (r.bottom - r.top).to_f32() / k])
+}
+fn describe(screen: u64, window: u64) -> Option<ui.DisplayMetrics> needs { Win } {
+    let s = Screen {}
+    if screen == 0 || Win.screen_info(screen, mut s) == 0 { return .None }
+    let dpi: u32 = 0
+    let other: u32 = 0
+    if Win.screen_dpi(screen, 0, mut dpi, mut other) < 0 || dpi < 48 { dpi = Win.dpi_of(window) }
+    let k = if dpi < 48 { 1.0 } else { dpi.to_f32() / 96.0 }
+    .Some(ui.DisplayMetrics {
+        frame: in_points(s.all, k), visible: in_points(s.work, k), safe_insets: std.simd.f32x4.splat(0.0), aux_top_left_w: 0.0, aux_top_right_w: 0.0, scale: k
+        flags: ui.DISPLAY_TOP_LEFT_ORIGIN | (if s.flags & 1 != 0 { ui.DISPLAY_IS_PRIMARY } else { 0 })
+    })
+}

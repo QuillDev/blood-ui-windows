@@ -132,6 +132,12 @@ fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> need
         0x105 => { let _ = h.tell_mods(); return .None }
         0x102 => h.typed(a, b)
         0x109 => { if a == 0xffff { return .Some(1) }; h.typed(a, b) }
+        // An input method started, changed or finished what is being typed. The drawing is ours, so Windows shows nothing.
+        0x10d => h.place_ime()
+        0x10f => { h.place_ime(); h.composing(b) }
+        0x10e => h.done_composing()
+        // The colours of Windows itself changed.
+        0x1a => h.dress()
         0x312 => { let _ = h.push(HOTKEY, 0, a.to_i32()) }
         _ => return .None
     }

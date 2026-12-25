@@ -1,0 +1,84 @@
+/// Typing through an input method, as for Japanese or Chinese: text being composed, then text that is final.
+namespace host
+
+const FINAL: u32 = 0x800
+const DRAFT: u32 = 0x8
+const CARET: u32 = 0x80
+
+fn ime_string(c: u64, what: u32) -> Vec<u16> needs { Win } {
+    let none: Option<[u16]> = .None
+    let n = Win.ime_text(c, what, mut none, 0)
+    if n <= 0 { return [] }
+    let units: Vec<u16> = Vec.filled(n.to_u64() / 2, 0)
+    let out: Option<[u16]> = .Some(units.view_of_mut())
+    let _ = Win.ime_text(c, what, mut out, n.to_u32())
+    units
+}
+fn utf8(units: [u16]) -> Vec<u8> { std.bytes.of_str(std.sys.utf16_slice_to_utf8(units) ?? "").view_of().to_vec() }
+
+/// Puts the input method's own windows next to the caret.
+fn Host.place_ime(h: Host) needs { std.Unsafe, Win } {
+    let s = h.read()
+    if s.window == 0 || s.ime.active == 0 { return }
+    let c = Win.ime(s.window)
+    if c == 0 { return }
+    let k = s.full_scale()
+    let at = Point { x: round(s.ime.x * k), y: round(s.ime.y * k) }
+    let tall = round((if s.ime.h > 1.0 { s.ime.h } else { 16.0 }) * k)
+    let area = Rect { left: at.x, top: at.y, right: at.x + round(std.f32.max(s.ime.w, 1.0) * k), bottom: at.y + tall }
+    let _ = Win.ime_place(c, Composing { style: 2, at: at, area: Rect {} })
+    let _ = Win.ime_choices(c, Choices { index: 0, style: 0x80, at: Point { x: at.x, y: at.y + tall }, area: area })
+    let _ = Win.ime_done(s.window, c)
+}
+
+fn Host.cancel_ime(h: Host) needs { std.Unsafe, Win } {
+    let w = h.read().window
+    if w == 0 { return }
+    let c = Win.ime(w)
+    if c == 0 { return }
+    let _ = Win.ime_notify(c, 0x15, 4, 0)
+    let _ = Win.ime_done(w, c)
+}
+
+fn Inbox.set_draft(mut b: Inbox, text: [u8]) -> u64 {
+    let n = whole(text, TEXT_ROOM - 1)
+    for i in 0..n { b.preedit[i] = text[i] }
+    b.preedit_len = n
+    n
+}
+
+fn Host.composing(h: Host, what: u64) needs { std.Unsafe, Win } {
+    let w = h.read().window
+    let c = Win.ime(w)
+    if c == 0 { return }
+    let at = now()
+    if what & FINAL.to_u64() != 0 {
+        let text = utf8(ime_string(c, FINAL))
+        if text.len() != 0 {
+            let first = std.text.scalar_at(std.text.from_utf8_lossy(text), 0)
+            h.inbox { mut q =>
+                let composed: u32 = if q.preedit_len != 0 { 1 } else { 0 }
+                let n = q.keep_commit(text)
+                if n != 0 && !q.push(event(COMMIT, composed, n.to_i32(), first.to_i32(), at)) { q.commit_count -= 1 }
+                q.preedit_len = 0
+            }
+        }
+    }
+    if what & DRAFT.to_u64() != 0 {
+        let units = ime_string(c, DRAFT)
+        let none: Option<[u16]> = .None
+        let place = if what & CARET.to_u64() != 0 { std.num.clamp(Win.ime_text(c, CARET, mut none, 0), 0, units.len().to_i32()).to_u64() } else { units.len() }
+        let before = utf8(units.view_of()[0..place]).len()
+        let text = utf8(units)
+        h.inbox { mut q =>
+            let n = q.set_draft(text)
+            let caret = std.num.min(before, n).to_i32()
+            let _ = q.push(event(PREEDIT, n.to_u32(), caret, caret, at))
+        }
+    }
+    let _ = Win.ime_done(w, c)
+}
+fn Host.done_composing(h: Host) needs { std.Unsafe, Win } {
+    let at = now()
+    h.inbox { mut q => if q.preedit_len != 0 { q.preedit_len = 0; let _ = q.push(event(PREEDIT, 0, 0, 0, at)) } }
+}
