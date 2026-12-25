@@ -1,0 +1,12 @@
+/// A release checklist: cards, switches, a progress bar and a button.
+Package {
+    name: "gallery"
+    version: "0.1.0"
+    entry: "gallery.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "host", allow_ffi: true }
+    ]
+    ffi: Ffi {}
+}
