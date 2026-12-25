@@ -246,10 +246,10 @@ fn Host.keep_on_screen(h: Host) -> bool needs { std.Unsafe, Win } {
 fn Host.dress(h: Host) needs { std.Unsafe, Win } {
     let s = h.read()
     if s.headless || s.window == 0 { return }
-    let _ = Win.frame_look(s.window, 20, if s.light { 0 } else { 1 }, 4)
-    // Lets the backdrop reach under the whole drawing, not only the title bar.
-    if !s.layered { let _ = Win.extend_frame(s.window, Rect { left: -1, top: -1, right: -1, bottom: -1 }) }
-    let _ = Win.frame_look(s.window, 38, if s.overlay { 1 } else { 2 }, 4)
+    let dark: u32 = if s.light { 0 } else { 1 }
+    let _ = Win.frame_look(s.window, 20, mut dark, 4)
+    let backdrop: u32 = if s.overlay { 1 } else { 2 }
+    let _ = Win.frame_look(s.window, 38, mut backdrop, 4)
 }
 
 fn Host.toggle_fullscreen(h: Host) -> bool needs { std.Unsafe, Win } {

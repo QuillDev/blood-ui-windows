@@ -83,7 +83,7 @@ pub shareable extern service Win {
     @target(os: "windows") fn screen_under(r: Rect, how: u32) -> u64 = "MonitorFromRect";
     @target(os: "windows") fn screen_info(s: u64, mut out: Screen) -> i32 = "GetMonitorInfoW";
     @target(os: "windows") fn screen_dpi(s: u64, kind: i32, mut x: u32, mut y: u32) -> i32 = "GetDpiForMonitor";
-    @target(os: "windows") fn frame_look(w: u64, what: u32, v: u32, size: u32) -> i32 = "DwmSetWindowAttribute";
+    @target(os: "windows") fn frame_look(w: u64, what: u32, mut v: u32, size: u32) -> i32 = "DwmSetWindowAttribute";
 
     @target(os: "windows") fn open_clipboard(w: u64) -> i32 = "OpenClipboard";
     @target(os: "windows") fn close_clipboard() -> i32 = "CloseClipboard";
@@ -134,7 +134,6 @@ pub shareable extern service Win {
     @target(os: "windows") fn gdi_flush() -> i32 = "GdiFlush";
     @target(os: "windows") fn blit(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, fx: i32, fy: i32, how: u32) -> i32 = "BitBlt";
     @target(os: "windows") fn update_layered(w: u64, screen: u64, at: u64, size: Point, from: u64, corner: Point, key: u32, mut mix: u32, how: u32) -> i32 = "UpdateLayeredWindow";
-    @target(os: "windows") fn extend_frame(w: u64, by: Rect) -> i32 = "DwmExtendFrameIntoClientArea";
     @target(os: "windows") fn wait_screen() -> i32 = "DwmFlush";
     @target(os: "windows") fn setting(@ptr name: [u16], @ptr mut out: [u16], n: u32) -> u32 = "GetEnvironmentVariableW";
     @target(os: "windows") fn command_line() -> u64 = "GetCommandLineW";
