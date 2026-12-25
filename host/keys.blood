@@ -1,0 +1,34 @@
+/// Turns Windows key codes and characters into the ones `ui` uses.
+namespace host
+
+const CMD: u32 = 1
+const SHIFT: u32 = 2
+const OPT: u32 = 4
+const CTRL: u32 = 8
+const REPEAT: u32 = 16
+
+/// The key's number in `ui`, or 0 for one that types.
+fn named_key(vk: u64) -> i32 {
+    match vk {
+        0x09 => 9, 0x0d => 13, 0x1b => 27, 0x20 => 32, 0x08 => 127
+        0x26 => 0xf700, 0x28 => 0xf701, 0x25 => 0xf702, 0x27 => 0xf703
+        0x2e => 0xf728, 0x24 => 0xf729, 0x23 => 0xf72b, 0x21 => 0xf72c, 0x22 => 0xf72d
+        _ => if vk >= 0x70 && vk <= 0x7b { (0xf704 + vk - 0x70).to_i32() } else { 0 }
+    }
+}
+
+/// Held down long enough to repeat, going by a key message's flags.
+fn repeated(flags: u64) -> u32 { if flags & 0xc000_0000 == 0x4000_0000 { REPEAT } else { 0 } }
+
+/// Whether a character types text rather than being part of a shortcut.
+fn types(mods: u32, altgr: bool) -> bool { altgr || mods & (CMD | CTRL) == 0 }
+
+/// Joins the two halves of a character Windows sends in pairs. Returns 0 until there is one to type.
+fn character(mut half: u32, unit: u64) -> u32 {
+    let u = unit.to_u32()
+    if u >= 0xd800 && u <= 0xdbff { half = u; return 0 }
+    let first = half
+    half = 0
+    if u >= 0xdc00 && u <= 0xdfff { return if first == 0 { 0 } else { 0x1_0000 + (first - 0xd800) * 1024 + (u - 0xdc00) } }
+    if u < 0x20 || u == 0x7f || (u >= 0xf700 && u <= 0xf8ff) || u > 0x10_ffff { 0 } else { u }
+}

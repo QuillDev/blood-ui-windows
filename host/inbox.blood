@@ -1,0 +1,172 @@
+/// The events waiting for the app, and text from an input method. Repeated moves, resizes and ticks merge, and a quit is never lost.
+namespace host
+
+const ROOM: u64 = 256
+const TEXT_ROOM: u64 = 1024
+const COMMITS: u64 = 16
+
+const TICK: u32 = 1
+const RESIZE: u32 = 2
+const MOVE: u32 = 3
+const DOWN: u32 = 4
+const UP: u32 = 5
+const SCROLL: u32 = 6
+const KEY: u32 = 7
+const TEXT: u32 = 8
+const MENU: u32 = 9
+const QUIT: u32 = 10
+const HOTKEY: u32 = 11
+const BLUR: u32 = 12
+const FOCUS: u32 = 13
+const MODS: u32 = 14
+const PREEDIT: u32 = 15
+const COMMIT: u32 = 16
+const PRESSED_BY_READER: u32 = 17
+const KEY_UP: u32 = 18
+const REOPEN: u32 = 19
+
+@repr(C) @derive(Copy)
+struct Inbox {
+    ring: [ui.engine.HostEvent; 256]
+    head: u64
+    count: u64
+    /// A quit that found the ring full.
+    quit: bool
+    quit_mods: u32
+    quit_at: u64
+    /// Someone asked the app to wake with nothing to say.
+    woken: bool
+    /// A wake message is already on its way to the window.
+    waking: bool
+    /// The app sends its own events, so the headless script stays quiet.
+    custom: bool
+    preedit: [u8; 1024]
+    preedit_len: u64
+    commits: [[u8; 1024]; 16]
+    commit_lens: [u64; 16]
+    commit_head: u64
+    commit_count: u64
+}
+
+fn event(kind: u32, mods: u32, a: i32, b: i32, at: u64) -> ui.engine.HostEvent { ui.engine.HostEvent { kind: kind, mods: mods, a: a, b: b, t_ns: at } }
+
+/// Which events give way when the ring is full. 0 never does, then the lowest goes first.
+fn rank(e: ui.engine.HostEvent) -> u32 {
+    match e.kind {
+        TICK | MOVE | SCROLL => 1
+        PREEDIT => if e.mods == 0 { 0 } else { 1 }
+        KEY | TEXT | DOWN | HOTKEY | PRESSED_BY_READER => 2
+        MENU | BLUR | FOCUS | MODS => 3
+        _ => 0
+    }
+}
+
+fn Inbox.slot(b: Inbox, i: u64) -> u64 { (b.head + i) % ROOM }
+
+fn Inbox.remove(mut b: Inbox, at: u64) {
+    for i in at..b.count - 1 { b.ring[b.slot(i)] = b.ring[b.slot(i + 1)] }
+    b.count -= 1
+}
+
+fn Inbox.make_room(mut b: Inbox) -> bool {
+    let best: u32 = 4
+    let at: u64 = 0
+    for i in 0..b.count {
+        let r = rank(b.ring[b.slot(i)])
+        if r != 0 && r < best { best = r; at = i }
+    }
+    if best == 4 { return false }
+    b.remove(at)
+    true
+}
+
+fn Inbox.add(mut b: Inbox, e: ui.engine.HostEvent) -> bool {
+    if b.count != 0 {
+        let last = b.slot(b.count - 1)
+        let p = b.ring[last]
+        let same = p.kind == e.kind && p.mods == e.mods
+        if same && (e.kind == RESIZE || e.kind == MOVE || (e.kind == TICK && p.a == e.a && p.b == e.b)) { b.ring[last] = e; return true }
+    }
+    // One slot stays free, as in the C host.
+    if b.count == ROOM - 1 {
+        let keep = match e.kind { UP | KEY_UP | COMMIT | REOPEN => true, _ => false }
+        if !keep || !b.make_room() { return false }
+    }
+    b.ring[b.slot(b.count)] = e
+    b.count += 1
+    true
+}
+
+fn Inbox.push(mut b: Inbox, e: ui.engine.HostEvent) -> bool {
+    if e.kind != QUIT { return b.add(e) }
+    if b.quit || !b.add(e) {
+        b.quit_mods = b.quit_mods | e.mods
+        if e.t_ns > b.quit_at { b.quit_at = e.t_ns }
+        b.quit = true
+    }
+    true
+}
+
+fn Inbox.settle_quit(mut b: Inbox) {
+    if b.quit && b.add(event(QUIT, b.quit_mods, 0, 0, b.quit_at)) { b.quit = false; b.quit_mods = 0; b.quit_at = 0 }
+}
+
+fn Inbox.take(mut b: Inbox, mut out: [ui.engine.HostEvent]) -> u64 {
+    b.settle_quit()
+    let n: u64 = 0
+    while n < out.len() && b.count != 0 {
+        out[n] = b.ring[b.head]
+        b.head = (b.head + 1) % ROOM
+        b.count -= 1
+        n += 1
+        if b.count == 0 { b.settle_quit() }
+    }
+    b.settle_quit()
+    n
+}
+
+fn Inbox.drop_kind(mut b: Inbox, kind: u32) {
+    let i: u64 = 0
+    while i < b.count { if b.ring[b.slot(i)].kind == kind { b.remove(i) } else { i += 1 } }
+}
+
+/// The longest start of `s` that is whole, valid UTF-8 and at most `most` bytes.
+fn whole(s: [u8], most: u64) -> u64 {
+    let end = if s.len() < most { s.len() } else { most }
+    let i: u64 = 0
+    while i < end {
+        let a = s[i]
+        let n: u64 = if a < 0x80 { 1 } else if a >= 0xc2 && a <= 0xdf { 2 } else if a >= 0xe0 && a <= 0xef { 3 } else if a >= 0xf0 && a <= 0xf4 { 4 } else { return i }
+        if end - i < n { return i }
+        for k in 1..n { if s[i + k] & 0xc0 != 0x80 { return i } }
+        if n > 2 {
+            let b = s[i + 1]
+            if (a == 0xe0 && b < 0xa0) || (a == 0xed && b >= 0xa0) || (a == 0xf0 && b < 0x90) || (a == 0xf4 && b >= 0x90) { return i }
+        }
+        i += n
+    }
+    i
+}
+
+/// Keeps committed text until the app reads it. Returns how many bytes were kept.
+fn Inbox.keep_commit(mut b: Inbox, s: [u8]) -> u64 {
+    let n = whole(s, TEXT_ROOM - 1)
+    if n == 0 || b.commit_count == COMMITS { return 0 }
+    let at = (b.commit_head + b.commit_count) % COMMITS
+    for i in 0..n { b.commits[at][i] = s[i] }
+    b.commit_lens[at] = n
+    b.commit_count += 1
+    n
+}
+
+/// Reads the oldest committed text. It stays when `out` is too small.
+fn Inbox.read_commit(mut b: Inbox, mut out: [u8]) -> u64 {
+    if b.commit_count == 0 { return 0 }
+    let n = b.commit_lens[b.commit_head]
+    if out.len() < n { return 0 }
+    for i in 0..n { out[i] = b.commits[b.commit_head][i] }
+    if n < out.len() { out[n] = 0 }
+    b.commit_head = (b.commit_head + 1) % COMMITS
+    b.commit_count -= 1
+    n
+}

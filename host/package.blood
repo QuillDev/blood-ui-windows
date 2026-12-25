@@ -1,0 +1,21 @@
+/// The native half of `ui` for Windows.
+Package {
+    name: "host"
+    version: "0.1.0"
+    deps: [Dep { name: "ui", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: [
+            "blood_ui_*", "@indirect", "calloc", "memcpy"
+            "RegisterClassExW", "CreateWindowExW", "DestroyWindow", "DefWindowProcW", "FindWindowExW", "GetWindowThreadProcessId", "SetWindowLongPtrW", "GetWindowLongPtrW"
+            "ShowWindow", "UpdateWindow", "SetWindowPos", "SetWindowTextW", "AdjustWindowRectExForDpi", "GetClientRect", "GetWindowRect", "GetDpiForWindow"
+            "SetProcessDpiAwarenessContext", "GetWindowPlacement", "SetWindowPlacement", "IsIconic", "IsZoomed", "GetForegroundWindow", "SetWindowDisplayAffinity"
+            "SetLayeredWindowAttributes", "ValidateRect", "PeekMessageW", "TranslateMessage", "DispatchMessageW", "PostMessageW", "MsgWaitForMultipleObjectsEx"
+            "GetKeyState", "GetKeyboardState", "GetKeyboardLayout", "ToUnicodeEx", "MapVirtualKeyW", "SetCapture", "GetCapture", "ReleaseCapture", "TrackMouseEvent"
+            "LoadCursorW", "SetCursor", "GetCursorPos", "RegisterHotKey", "UnregisterHotKey", "MonitorFrom*", "GetMonitorInfoW", "GetDpiForMonitor", "DwmSetWindowAttribute"
+            "OpenClipboard", "CloseClipboard", "EmptyClipboard", "SetClipboardData", "GetClipboardData", "Global*", "Imm*"
+            "GetModuleHandleW", "GetCurrentThreadId", "CreateEventW", "SetEvent", "ResetEvent", "WaitForSingleObject", "CloseHandle"
+            "AcquireSRWLockExclusive", "ReleaseSRWLockExclusive", "QueryPerformance*", "GetCommandLineW", "SetLastError", "CoInitializeEx", "CoUninitialize"
+        ]
+        windows: Link { libs: ["user32", "kernel32", "gdi32", "dwmapi", "shcore", "imm32", "ole32"] }
+    }
+}

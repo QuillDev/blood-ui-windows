@@ -1,0 +1,156 @@
+/// What the window does with each message Windows sends it.
+namespace host
+
+fn low(v: u64) -> i32 { let n = (v & 0xffff).to_i32(); if n >= 0x8000 { n - 0x1_0000 } else { n } }
+fn high(v: u64) -> i32 { low(v >> 16) }
+
+fn held(vk: i32) -> bool needs { Win } { Win.key_state(vk) < 0 }
+fn altgr() -> bool needs { Win } { held(0x11) && held(0xa5) }
+/// Control counts as `ui`'s command key, and the Windows key as its control.
+fn mods_now() -> u32 needs { Win } {
+    let m: u32 = 0
+    if held(0x11) { m = m | CMD }
+    if held(0x10) { m = m | SHIFT }
+    if held(0x12) { m = m | OPT }
+    if held(0x5b) || held(0x5c) { m = m | CTRL }
+    m
+}
+
+fn Host.tell_mods(h: Host) -> u32 needs { std.Unsafe, Win } {
+    let m = mods_now()
+    if h.read().mods != m {
+        h.edit { mut s => s.mods = m }
+        let _ = h.push(MODS, m)
+    }
+    m
+}
+
+fn Host.pointer(h: Host, kind: u32, at: u64) needs { std.Unsafe, Win } {
+    let k = h.read().full_scale()
+    let _ = h.push(kind, mods_now(), sixteenths(low(at).to_f32() / k), sixteenths(high(at).to_f32() / k))
+}
+
+/// The user changed the size. While dragging, Windows holds the thread, so the app draws from its callback.
+fn Host.resized(h: Host) needs { std.Unsafe, Win } {
+    let s = h.read()
+    if s.sizing != 0 { return }
+    if s.live == 0 || s.in_live { h.tell_size(); return }
+    h.inbox { mut q => q.drop_kind(RESIZE) }
+    h.edit { mut s => s.in_live = true; s.live_depth += 1 }
+    let done = Win.live(s.live, h.at, event(RESIZE, 0, (s.w * 16).to_i32(), (s.h * 16).to_i32(), now()), s.live_ctx)
+    h.edit { mut s => s.in_live = false; s.live_depth -= 1 }
+    if done == 0 && h.alive() { h.tell_size() }
+}
+
+/// Returns `.None` when Windows should do what it normally does.
+fn Host.key_down(h: Host, vk: u64, flags: u64, system: bool) -> Option<u64> needs { std.Unsafe, Win } {
+    let mods = h.tell_mods()
+    // Alt+F4 closes the window.
+    if vk == 0x73 && mods & OPT != 0 { return .None }
+    if vk == 0x7a && mods == 0 { let _ = h.toggle_fullscreen(); return .Some(0) }
+    let named = named_key(vk)
+    if named != 0 { let _ = h.push(KEY, mods | repeated(flags), named); return .Some(0) }
+    if !altgr() && mods & (CMD | CTRL) != 0 {
+        let c = Win.map_key(vk.to_u32(), 2) & 0xffff
+        if c >= 0x41 && c <= 0x5a { c += 32 }
+        if c >= 32 && c < 0xf700 { let _ = h.push(KEY, mods | repeated(flags), c.to_i32()); return .Some(0) }
+    }
+    if system { .None } else { .Some(0) }
+}
+
+fn Host.typed(h: Host, unit: u64, flags: u64) needs { std.Unsafe, Win } {
+    let mods = mods_now()
+    let alt = altgr()
+    if !types(mods, alt) { return }
+    let half = h.read().half
+    let c = character(mut half, unit)
+    h.edit { mut s => s.half = half }
+    if alt { mods = mods & (SHIFT | CTRL) }
+    if c != 0 { let _ = h.push(TEXT, mods | repeated(flags), 0, c.to_i32()) }
+}
+
+fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> needs { std.Unsafe, Win } {
+    let s = h.read()
+    match m {
+        WAKE => h.inbox { mut q => q.waking = false }
+        0x10 => { let _ = h.push(QUIT) }
+        0x84 => return if s.ignores_mouse { .Some(0xffff_ffff_ffff_ffff) } else { .None }
+        // Alt alone would freeze the window in a menu it doesn't have.
+        0x112 => return if a & 0xfff0 == 0xf100 && b != 0x20 { .Some(0) } else { .None }
+        0x120 => return .Some(0x1_0000)
+        0x20 => {
+            if b & 0xffff != 1 { return .None }
+            let _ = Win.set_cursor(s.cursor)
+            return .Some(1)
+        }
+        0x24 => {
+            if s.least_w <= 0.0 && s.least_h <= 0.0 { return .None }
+            let (w, tall) = h.outer(s.least_w, s.least_h)
+            let p = std.ffi.MutPtr.from_raw<Limits>(b)
+            let l = p.read()
+            if s.least_w > 0.0 { l.least.x = w }
+            if s.least_h > 0.0 { l.least.y = tall }
+            p.write(l)
+        }
+        // Moved to a screen with another scale. Windows says where to go.
+        0x2e0 => {
+            let dpi = (a >> 16) & 0xffff
+            if dpi >= 48 { h.edit { mut s => s.scale = dpi.to_f32() / 96.0 } }
+            let r = std.ffi.Ptr.from_raw<Rect>(b).read()
+            let _ = h.place(r.left, r.top, r.right - r.left, r.bottom - r.top, 0)
+            if h.alive() && h.measure() { h.tell_size() }
+        }
+        0x05 => if a != 1 && b & 0xffff_ffff != 0 && h.measure() { h.resized() }
+        0x07 => if !s.focused {
+            h.edit { mut s => s.focused = true }
+            let _ = h.push(FOCUS)
+        }
+        0x08 => {
+            h.edit { mut s => s.half = 0; s.focused = false }
+            if s.focused { let _ = h.push(BLUR) }
+        }
+        0x200 => {
+            if !s.tracked {
+                let t = Track { size: 24, flags: 2, window: window, hover: 0, pad: 0 }
+                let on = Win.track_mouse(mut t) != 0
+                h.edit { mut s => s.tracked = on }
+            }
+            h.pointer(MOVE, b)
+        }
+        0x2a3 => h.edit { mut s => s.tracked = false }
+        0x201 => { let _ = Win.capture(window); h.pointer(DOWN, b) }
+        0x202 => {
+            if Win.captured() == window { let _ = Win.release_capture() }
+            h.pointer(UP, b)
+        }
+        // One notch of the wheel is 120, and moves 24 points.
+        0x20a => { let _ = h.push(SCROLL, mods_now(), 0, sixteenths(high(a).to_f32() / 5.0)) }
+        0x20e => { let _ = h.push(SCROLL, mods_now(), sixteenths(-high(a).to_f32() / 5.0)) }
+        0x100 => return h.key_down(a, b, false)
+        0x104 => return h.key_down(a, b, true)
+        0x101 => { let _ = h.tell_mods() }
+        0x105 => { let _ = h.tell_mods(); return .None }
+        0x102 => h.typed(a, b)
+        0x109 => { if a == 0xffff { return .Some(1) }; h.typed(a, b) }
+        0x312 => { let _ = h.push(HOTKEY, 0, a.to_i32()) }
+        _ => return .None
+    }
+    .Some(0)
+}
+
+@target(os: "windows")
+@c_fn("blood_ui_window_message")
+pub fn window_message(window: u64, m: u32, a: u64, b: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        // The first message carries the shell, before anything can ask for it.
+        if m == 0x81 { let _ = Win.set_long(window, -21, std.ffi.Ptr.from_raw<u64>(b).read()) }
+        if shell_of(window) is .Some(found) {
+            if enter(found.at) is .Some(h) {
+                let answer = h.handle(window, m, a, b)
+                h.leave()
+                if answer is .Some(v) { return v }
+            } else if m == 0x10 { return 0 }
+        }
+        Win.default_message(window, m, a, b)
+    } }
+}

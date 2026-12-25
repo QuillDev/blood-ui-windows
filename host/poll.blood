@@ -1,0 +1,90 @@
+/// Waiting for events and handing them to the app.
+namespace host
+
+/// Every window this thread owns.
+fn thread_hosts() -> Vec<Host> needs { Win } {
+    let out: Vec<Host> = []
+    let class = wide(CLASS)
+    let mine = Win.thread()
+    let w = Win.find_window(0, 0, class, 0)
+    while w != 0 {
+        if Win.window_thread(w, 0) == mine { if shell_of(w) is .Some(h) { out.push(h) } }
+        w = Win.find_window(0, w, class, 0)
+    }
+    out
+}
+
+/// Space is a key and a character. It arrives as the key, unless it finishes an accent.
+fn space_types(m: Message) -> (bool, bool) needs { Win } {
+    if m.kind != 0x100 || m.a != 0x20 || !types(mods_now(), altgr()) { return (true, true) }
+    let keys: Vec<u8> = Vec.filled(256, 0)
+    if Win.all_keys(mut keys) == 0 { return (false, true) }
+    let out: Vec<u16> = Vec.filled(4, 0)
+    // 4 looks without using up a waiting accent.
+    let n = Win.key_text(0x20, ((m.b >> 16) & 0xff).to_u32(), keys, mut out, 4, 4, Win.key_layout(0))
+    if n == 1 && out[0] == 0x20 { (false, true) } else { (true, n == 0) }
+}
+
+fn pump() needs { Win } {
+    let m = Message {}
+    while Win.next_message(mut m, 0, 0, 0, 1) != 0 {
+        if m.kind == 0x12 { break }
+        let (translate, dispatch) = space_types(m)
+        if translate { let _ = Win.translate(m) }
+        if dispatch { let _ = Win.dispatch(m) }
+    }
+}
+
+fn Host.poll(h: Host, wait: u64, mut out: [ui.engine.HostEvent]) -> u64 needs { std.Unsafe, Win } {
+    if out.len() == 0 { return 0 }
+    let limit = std.num.min(wait, 2000)
+    if !h.read().headless { pump() }
+    if h.read().closing { return 0 }
+    let s = h.read()
+    let idle = h.inbox { mut q =>
+        let idle = q.count == 0 && !q.quit && !q.woken
+        q.woken = false
+        idle
+    }
+    let ticking = !s.headless && (s.animating || (s.frame_limit != 0 && !s.quit_sent))
+    let at = now()
+    if ticking && s.next_tick == 0 { h.edit { mut s => s.next_tick = at } }
+    let due = h.read().next_tick
+    if idle {
+        if ticking { limit = std.num.min(limit, if due <= at { 0 } else { (due - at + 999_999) / 1_000_000 }) }
+        if limit != 0 {
+            if s.headless { let _ = Win.wait_event(s.wake_event, limit.to_u32()) }
+            else { let _ = Win.wait_input(1, [s.wake_event], limit.to_u32(), 0x4ff, 4) }
+        }
+        if !s.headless { pump() }
+        if h.read().closing { return 0 }
+    }
+    let at = now()
+    if ticking && at >= due {
+        let _ = h.push(TICK)
+        h.edit { mut s => s.next_tick = at + FRAME }
+    }
+    h.inbox { mut q => q.take(mut out) }
+}
+
+/// The same, but `live` hears about size changes at once, even while Windows is dragging the window.
+fn Host.poll_live(h: Host, wait: u64, mut out: [ui.engine.HostEvent], live: u64, ctx: u64) -> u64 needs { std.Unsafe, Win } {
+    let all = thread_hosts()
+    for o in all { o.edit { mut s => s.live = live; s.live_ctx = ctx } }
+    let n = h.poll(wait, mut out)
+    for o in all { o.edit { mut s => s.live = 0; s.live_ctx = 0 } }
+    if live == 0 { return n }
+    let kept: u64 = 0
+    for i in 0..n {
+        let e = out[i]
+        if e.kind == RESIZE && h.alive() {
+            h.edit { mut s => s.in_live = true; s.live_depth += 1 }
+            let done = Win.live(live, h.at, e, ctx)
+            h.edit { mut s => s.in_live = false; s.live_depth -= 1 }
+            if done != 0 { continue }
+        }
+        out[kept] = e
+        kept += 1
+    }
+    kept
+}

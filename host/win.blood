@@ -1,0 +1,120 @@
+/// The Windows calls this package makes.
+namespace host
+
+@repr(C) @derive(Copy)
+struct Rect { left: i32 = 0, top: i32 = 0, right: i32 = 0, bottom: i32 = 0 }
+@repr(C) @derive(Copy)
+struct Point { x: i32 = 0, y: i32 = 0 }
+@repr(C) @derive(Copy)
+struct Message { window: u64 = 0, kind: u32 = 0, pad: u32 = 0, a: u64 = 0, b: u64 = 0, time: u32 = 0, x: i32 = 0, y: i32 = 0, tail: u32 = 0 }
+@repr(C) @derive(Copy)
+struct WindowClass { size: u32, style: u32, message: u64, class_extra: i32, window_extra: i32, instance: u64, icon: u64, cursor: u64, brush: u64, menu: u64, name: u64, small: u64 }
+@repr(C) @derive(Copy)
+struct Screen { size: u32 = 40, all: Rect = Rect {}, work: Rect = Rect {}, flags: u32 = 0 }
+@repr(C) @derive(Copy)
+struct Placement { size: u32 = 44, flags: u32 = 0, show: u32 = 0, low: Point = Point {}, high: Point = Point {}, normal: Rect = Rect {} }
+@repr(C) @derive(Copy)
+struct Limits { reserved: Point, most: Point, at: Point, least: Point, largest: Point }
+@repr(C) @derive(Copy)
+struct Track { size: u32, flags: u32, window: u64, hover: u32, pad: u32 }
+@repr(C) @derive(Copy)
+struct Composing { style: u32, at: Point, area: Rect }
+@repr(C) @derive(Copy)
+struct Choices { index: u32, style: u32, at: Point, area: Rect }
+
+pub shareable extern service Win {
+    @target(os: "windows") @c_symbol("blood_ui_window_message") fn window_message() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>
+
+    @target(os: "windows") fn register_class(c: WindowClass) -> u16 = "RegisterClassExW";
+    @target(os: "windows") fn create_window(ex: u32, @ptr class: [u16], @ptr title: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, program: u64, extra: u64) -> u64 = "CreateWindowExW";
+    @target(os: "windows") fn destroy_window(w: u64) -> i32 = "DestroyWindow";
+    @target(os: "windows") fn default_message(w: u64, m: u32, a: u64, b: u64) -> u64 = "DefWindowProcW";
+    @target(os: "windows") fn find_window(parent: u64, after: u64, @ptr class: [u16], title: u64) -> u64 = "FindWindowExW";
+    @target(os: "windows") fn window_thread(w: u64, process: u64) -> u32 = "GetWindowThreadProcessId";
+    @target(os: "windows") fn set_long(w: u64, i: i32, v: u64) -> u64 = "SetWindowLongPtrW";
+    @target(os: "windows") fn get_long(w: u64, i: i32) -> u64 = "GetWindowLongPtrW";
+    @target(os: "windows") fn show_window(w: u64, how: i32) -> i32 = "ShowWindow";
+    @target(os: "windows") fn update_window(w: u64) -> i32 = "UpdateWindow";
+    @target(os: "windows") fn place_window(w: u64, after: i64, x: i32, y: i32, wide: i32, tall: i32, flags: u32) -> i32 = "SetWindowPos";
+    @target(os: "windows") fn set_title(w: u64, @ptr title: [u16]) -> i32 = "SetWindowTextW";
+    @target(os: "windows") fn outer_rect(mut r: Rect, style: u32, menu: i32, ex: u32, dpi: u32) -> i32 = "AdjustWindowRectExForDpi";
+    @target(os: "windows") fn client_rect(w: u64, mut r: Rect) -> i32 = "GetClientRect";
+    @target(os: "windows") fn window_rect(w: u64, mut r: Rect) -> i32 = "GetWindowRect";
+    @target(os: "windows") fn dpi_of(w: u64) -> u32 = "GetDpiForWindow";
+    @target(os: "windows") fn follow_dpi(how: i64) -> i32 = "SetProcessDpiAwarenessContext";
+    @target(os: "windows") fn get_placement(w: u64, mut p: Placement) -> i32 = "GetWindowPlacement";
+    @target(os: "windows") fn set_placement(w: u64, p: Placement) -> i32 = "SetWindowPlacement";
+    @target(os: "windows") fn minimized(w: u64) -> i32 = "IsIconic";
+    @target(os: "windows") fn maximized(w: u64) -> i32 = "IsZoomed";
+    @target(os: "windows") fn foreground() -> u64 = "GetForegroundWindow";
+    @target(os: "windows") fn hide_from_capture(w: u64, how: u32) -> i32 = "SetWindowDisplayAffinity";
+    @target(os: "windows") fn layered(w: u64, key: u32, alpha: u8, flags: u32) -> i32 = "SetLayeredWindowAttributes";
+    @target(os: "windows") fn validate(w: u64, r: u64) -> i32 = "ValidateRect";
+
+    @target(os: "windows") fn next_message(mut m: Message, w: u64, first: u32, last: u32, how: u32) -> i32 = "PeekMessageW";
+    @target(os: "windows") fn translate(m: Message) -> i32 = "TranslateMessage";
+    @target(os: "windows") fn dispatch(m: Message) -> u64 = "DispatchMessageW";
+    @target(os: "windows") fn post(w: u64, m: u32, a: u64, b: u64) -> i32 = "PostMessageW";
+    @target(os: "windows") fn wait_input(n: u32, @ptr handles: [u64], ms: u32, mask: u32, flags: u32) -> u32 = "MsgWaitForMultipleObjectsEx";
+
+    @target(os: "windows") fn key_state(vk: i32) -> i16 = "GetKeyState";
+    @target(os: "windows") fn all_keys(@ptr mut keys: [u8]) -> i32 = "GetKeyboardState";
+    @target(os: "windows") fn key_layout(thread: u32) -> u64 = "GetKeyboardLayout";
+    @target(os: "windows") fn key_text(vk: u32, scan: u32, @ptr keys: [u8], @ptr mut out: [u16], n: i32, flags: u32, layout: u64) -> i32 = "ToUnicodeEx";
+    @target(os: "windows") fn map_key(vk: u32, how: u32) -> u32 = "MapVirtualKeyW";
+    @target(os: "windows") fn capture(w: u64) -> u64 = "SetCapture";
+    @target(os: "windows") fn captured() -> u64 = "GetCapture";
+    @target(os: "windows") fn release_capture() -> i32 = "ReleaseCapture";
+    @target(os: "windows") fn track_mouse(mut t: Track) -> i32 = "TrackMouseEvent";
+    @target(os: "windows") fn load_cursor(program: u64, id: u64) -> u64 = "LoadCursorW";
+    @target(os: "windows") fn set_cursor(c: u64) -> u64 = "SetCursor";
+    @target(os: "windows") fn cursor_at(mut p: Point) -> i32 = "GetCursorPos";
+    @target(os: "windows") fn add_hotkey(w: u64, id: i32, mods: u32, vk: u32) -> i32 = "RegisterHotKey";
+    @target(os: "windows") fn drop_hotkey(w: u64, id: i32) -> i32 = "UnregisterHotKey";
+
+    @target(os: "windows") fn screen_of(w: u64, how: u32) -> u64 = "MonitorFromWindow";
+    @target(os: "windows") fn screen_at(p: u64, how: u32) -> u64 = "MonitorFromPoint";
+    @target(os: "windows") fn screen_under(r: Rect, how: u32) -> u64 = "MonitorFromRect";
+    @target(os: "windows") fn screen_info(s: u64, mut out: Screen) -> i32 = "GetMonitorInfoW";
+    @target(os: "windows") fn screen_dpi(s: u64, kind: i32, mut x: u32, mut y: u32) -> i32 = "GetDpiForMonitor";
+    @target(os: "windows") fn frame_look(w: u64, what: u32, v: u32, size: u32) -> i32 = "DwmSetWindowAttribute";
+
+    @target(os: "windows") fn open_clipboard(w: u64) -> i32 = "OpenClipboard";
+    @target(os: "windows") fn close_clipboard() -> i32 = "CloseClipboard";
+    @target(os: "windows") fn empty_clipboard() -> i32 = "EmptyClipboard";
+    @target(os: "windows") fn put_clipboard(kind: u32, memory: u64) -> u64 = "SetClipboardData";
+    @target(os: "windows") fn get_clipboard(kind: u32) -> u64 = "GetClipboardData";
+    @target(os: "windows") fn global_alloc(flags: u32, n: u64) -> u64 = "GlobalAlloc";
+    @target(os: "windows") fn global_free(m: u64) -> u64 = "GlobalFree";
+    @target(os: "windows") fn global_lock(m: u64) -> u64 = "GlobalLock";
+    @target(os: "windows") fn global_unlock(m: u64) -> i32 = "GlobalUnlock";
+    @target(os: "windows") fn global_size(m: u64) -> u64 = "GlobalSize";
+
+    @target(os: "windows") fn ime(w: u64) -> u64 = "ImmGetContext";
+    @target(os: "windows") fn ime_done(w: u64, c: u64) -> i32 = "ImmReleaseContext";
+    @target(os: "windows") fn ime_text(c: u64, what: u32, @ptr mut out: Option<[u16]>, bytes: u32) -> i32 = "ImmGetCompositionStringW";
+    @target(os: "windows") fn ime_place(c: u64, f: Composing) -> i32 = "ImmSetCompositionWindow";
+    @target(os: "windows") fn ime_choices(c: u64, f: Choices) -> i32 = "ImmSetCandidateWindow";
+    @target(os: "windows") fn ime_notify(c: u64, what: u32, how: u32, v: u32) -> i32 = "ImmNotifyIME";
+
+    @target(os: "windows") fn program(name: u64) -> u64 = "GetModuleHandleW";
+    @target(os: "windows") fn thread() -> u32 = "GetCurrentThreadId";
+    @target(os: "windows") fn new_event(security: u64, manual: i32, on: i32, name: u64) -> u64 = "CreateEventW";
+    @target(os: "windows") fn set_event(e: u64) -> i32 = "SetEvent";
+    @target(os: "windows") fn reset_event(e: u64) -> i32 = "ResetEvent";
+    @target(os: "windows") fn wait_event(e: u64, ms: u32) -> u32 = "WaitForSingleObject";
+    @target(os: "windows") fn close_handle(h: u64) -> i32 = "CloseHandle";
+    @target(os: "windows") fn lock(at: u64) = "AcquireSRWLockExclusive";
+    @target(os: "windows") fn unlock(at: u64) = "ReleaseSRWLockExclusive";
+    @target(os: "windows") fn ticks(mut t: i64) -> i32 = "QueryPerformanceCounter";
+    @target(os: "windows") fn tick_rate(mut t: i64) -> i32 = "QueryPerformanceFrequency";
+    @target(os: "windows") fn command_line() -> u64 = "GetCommandLineW";
+    @target(os: "windows") fn set_error(e: u32) = "SetLastError";
+    @target(os: "windows") fn com_start(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
+    @target(os: "windows") fn com_stop() = "CoUninitialize";
+
+    fn calloc(n: u64, size: u64) -> u64 = "calloc";
+    fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memcpy";
+    fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy";
+    @indirect fn live(f: u64, host: u64, e: ui.engine.HostEvent, ctx: u64) -> u64;
+}

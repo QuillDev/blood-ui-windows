@@ -1,0 +1,47 @@
+/// Text on the Windows clipboard.
+namespace host
+
+const UNICODE: u32 = 13
+
+fn write_clipboard(window: u64, text: str) -> bool needs { std.Unsafe, Win } {
+    let units = wide(text)
+    let memory = Win.global_alloc(2, units.len() * 2)
+    let at = Win.global_lock(memory)
+    if at == 0 { return false }
+    let p = std.ffi.MutPtr.from_raw<u16>(at)
+    for i in 0..units.len() { p.write_at(i, units[i]) }
+    let _ = Win.global_unlock(memory)
+    let kept = Win.open_clipboard(window) != 0 && {
+        let took = Win.empty_clipboard() != 0 && Win.put_clipboard(UNICODE, memory) != 0
+        let _ = Win.close_clipboard()
+        took
+    }
+    // Windows owns the memory once it takes it.
+    if !kept { let _ = Win.global_free(memory) }
+    kept
+}
+
+/// Returns the bytes written, or the bytes needed when `out` is empty.
+fn read_clipboard(window: u64, mut out: [u8]) -> u64 needs { std.Unsafe, Win } {
+    if Win.open_clipboard(window) == 0 { return 0 }
+    defer Win.close_clipboard()
+    let memory = Win.get_clipboard(UNICODE)
+    if memory == 0 { return 0 }
+    let at = Win.global_lock(memory)
+    if at == 0 { return 0 }
+    let units: Vec<u16> = []
+    let p = std.ffi.Ptr.from_raw<u16>(at)
+    for i in 0..Win.global_size(memory) / 2 {
+        let u = p.read_at(i)
+        if u == 0 { break }
+        units.push(u)
+    }
+    let _ = Win.global_unlock(memory)
+    let text = std.bytes.of_str(std.sys.utf16_slice_to_utf8(units) ?? "")
+    let bytes = text.view_of()
+    if out.len() == 0 { return bytes.len() }
+    let n = whole(bytes, out.len())
+    for i in 0..n { out[i] = bytes[i] }
+    if n < out.len() { out[n] = 0 }
+    n
+}

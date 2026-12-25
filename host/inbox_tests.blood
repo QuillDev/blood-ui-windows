@@ -1,0 +1,67 @@
+namespace host
+
+fn empty() -> Inbox {
+    Inbox {
+        ring: [event(0, 0, 0, 0, 0); 256], head: 0, count: 0, quit: false, quit_mods: 0, quit_at: 0, woken: false, waking: false, custom: false,
+        preedit: [0; 1024], preedit_len: 0, commits: [[0; 1024]; 16], commit_lens: [0; 16], commit_head: 0, commit_count: 0,
+    }
+}
+fn drain(mut b: Inbox) -> Vec<ui.engine.HostEvent> {
+    let out: Vec<ui.engine.HostEvent> = Vec.filled(300, event(0, 0, 0, 0, 0))
+    let n = b.take(mut out)
+    out.truncate(n)
+    out
+}
+
+test "only the last of several moves is delivered" {
+    let b = empty()
+    for i in 0i32..5 { let _ = b.push(event(MOVE, 0, i, i, 1)) }
+    let _ = b.push(event(DOWN, 0, 4, 4, 2))
+    let got = drain(mut b)
+    assert got.len() == 2
+    assert got[0].kind == MOVE && got[0].a == 4
+    assert got[1].kind == DOWN
+}
+
+test "a full inbox still delivers the button release and the quit" {
+    let b = empty()
+    for i in 0i32..400 { let _ = b.push(event(KEY, 0, i, 0, 1)) }
+    assert b.push(event(UP, 0, 0, 0, 2))
+    assert b.push(event(QUIT, 1, 0, 0, 3))
+    let got = drain(mut b)
+    let last = got[got.len() - 1]
+    assert last.kind == QUIT && last.mods == 1
+    assert got[got.len() - 2].kind == UP
+    // The oldest key gave way, and the rest kept their order.
+    assert got[0].a == 1 && got[1].a == 2
+}
+
+test "committed text comes back whole and in order" {
+    let b = empty()
+    assert b.keep_commit(std.bytes.of_str("日本").view_of()) == 6
+    assert b.keep_commit(std.bytes.of_str("ok").view_of()) == 2
+    let small: Vec<u8> = Vec.filled(4, 0)
+    assert b.read_commit(mut small) == 0
+    let out: Vec<u8> = Vec.filled(16, 0)
+    assert b.read_commit(mut out) == 6
+    assert out[0] == 0xe6
+    assert b.read_commit(mut out) == 2
+    assert b.read_commit(mut out) == 0
+}
+
+test "text cut inside a character loses that character" {
+    let s = std.bytes.of_str("aé日😀")
+    assert whole(s.view_of(), 100) == 10
+    assert whole(s.view_of(), 9) == 6
+    assert whole(s.view_of(), 5) == 3
+    assert whole(s.view_of(), 2) == 1
+}
+
+test "an emoji typed as two halves arrives as one character" {
+    let half: u32 = 0
+    assert character(mut half, 0xd83d) == 0
+    assert character(mut half, 0xde00) == 0x1f600
+    assert character(mut half, 0xde00) == 0
+    assert character(mut half, 0x41) == 0x41
+    assert character(mut half, 8) == 0
+}

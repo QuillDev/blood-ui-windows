@@ -1,0 +1,271 @@
+/// One window and everything it remembers. Its memory outlives the window, so an old handle finds a closed one and never someone else's.
+namespace host
+
+const CLASS: str = "BloodUiWindowClass"
+const WAKE: u32 = 0x8001
+const FRAME: u64 = 8_333_333
+const BIGGEST: u32 = 16_384
+
+@repr(C) @derive(Copy)
+struct Shell {
+    lock: u64
+    window: u64
+    thread: u32
+    wake_event: u64
+    com: bool
+    /// Asked to close. The last call still using the window finishes the job.
+    closing: bool
+    gone: bool
+    users: u32
+
+    headless: bool
+    hidden: bool
+    panel: bool
+    overlay: bool
+    no_key: bool
+    ignores_mouse: bool
+    light: bool
+    fullscreen: bool
+    turning: bool
+    focused: bool
+    tracked: bool
+    has_origin: bool
+    /// Above 0 while this package is the one changing the size.
+    sizing: u32
+
+    w: u32
+    h: u32
+    least_w: f32
+    least_h: f32
+    scale: f32
+    ui_scale: f32
+    x: f32
+    y: f32
+    style: u32
+    placement: Placement
+    cursor: u64
+    mods: u32
+    half: u32
+    hotkeys: [u32; 16]
+    ime: ui.ImeCursor
+
+    /// The app's callback for a window being dragged, set while it polls. Windows on one thread share it.
+    live: u64
+    live_ctx: u64
+    live_depth: u32
+    in_live: bool
+
+    animating: bool
+    next_tick: u64
+    script_step: u64
+    script_len: u64
+    frame_limit: u64
+    frames_shown: u64
+    quit_sent: bool
+}
+
+/// A window's handle, which is where its [[Shell]] is. The [[Inbox]] follows it.
+@derive(Copy)
+struct Host { at: u64 }
+
+fn Host.read(h: Host) -> Shell needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Shell>(h.at).read() }
+/// Changes the shell. `f` must not call Windows, which may call back in and change it too.
+fn Host.edit(h: Host, f: (mut Shell) -> ()) needs { std.Unsafe } {
+    let p = std.ffi.MutPtr.from_raw<Shell>(h.at)
+    let s = p.read()
+    f(mut s)
+    p.write(s)
+}
+fn Host.inbox<R>(h: Host, f: (mut Inbox) -> R) -> R needs { std.Unsafe, Win } {
+    let p = std.ffi.MutPtr.from_raw<Inbox>(h.at + std.mem.size_of<Shell>())
+    Win.lock(h.at)
+    let b = p.read()
+    let r = f(mut b)
+    p.write(b)
+    Win.unlock(h.at)
+    r
+}
+fn Host.alive(h: Host) -> bool needs { std.Unsafe } { let s = h.read(); !s.closing && (s.headless || s.window != 0) }
+
+fn Host.push(h: Host, kind: u32, mods: u32 = 0, a: i32 = 0, b: i32 = 0) -> bool needs { std.Unsafe, Win } {
+    let e = event(kind, mods, a, b, now())
+    h.inbox { mut q => q.push(e) }
+}
+
+/// Wakes a thread that is waiting in a poll.
+fn Host.wake(h: Host, explicit: bool) needs { std.Unsafe, Win } {
+    let first = h.inbox { mut q =>
+        if explicit { q.woken = true }
+        let first = !q.waking
+        q.waking = true
+        first
+    }
+    let s = h.read()
+    let _ = Win.set_event(s.wake_event)
+    if first && (s.window == 0 || Win.post(s.window, WAKE, 0, 0) == 0) { h.inbox { mut q => q.waking = false } }
+}
+
+fn now() -> u64 needs { Win } {
+    let t: i64 = 0
+    let rate: i64 = 0
+    let _ = Win.ticks(mut t)
+    let _ = Win.tick_rate(mut rate)
+    if rate <= 0 { return 0 }
+    let r = rate.to_u64()
+    let n = t.to_u64()
+    n / r * 1_000_000_000 + n % r * 1_000_000_000 / r
+}
+
+/// UTF-16 with its ending zero.
+fn wide(s: str) -> Vec<u16> {
+    let out = std.utf16.utf8_to_utf16(s)
+    out.push(0)
+    out
+}
+fn text_of(units: [u16]) -> str { std.text.from_utf8_lossy(std.bytes.of_str(std.sys.utf16_slice_to_utf8(units) ?? "").view_of()) }
+
+fn Shell.full_scale(s: Shell) -> f32 { std.f32.max(s.scale * s.ui_scale, 0.5) }
+fn round(v: f32) -> i32 { std.f32.round(v).to_i32() }
+/// Points as the 1/16 points events carry.
+fn sixteenths(v: f32) -> i32 { if std.f32.is_finite(v) { round(std.f32.clamp(v * 16.0, -160_000_000.0, 160_000_000.0)) } else { 0 } }
+fn size_limit(v: u32) -> u32 { std.num.clamp(v, 1, BIGGEST) }
+
+/// The shell behind a window handle Windows gave us.
+fn shell_of(window: u64) -> Option<Host> needs { Win } {
+    let at = Win.get_long(window, -21)
+    if at == 0 { .None } else { .Some(Host { at: at }) }
+}
+
+/// The window's outer size for its drawing size.
+fn Host.outer(h: Host, w: f32, tall: f32) -> (i32, i32) needs { std.Unsafe, Win } {
+    let s = h.read()
+    let k = s.full_scale()
+    let r = Rect { right: round(w * k), bottom: round(tall * k) }
+    let dpi = Win.dpi_of(s.window)
+    let _ = Win.outer_rect(mut r, Win.get_long(s.window, -16).to_u32(), 0, Win.get_long(s.window, -20).to_u32(), if dpi < 48 { 96 } else { dpi })
+    (r.right - r.left, r.bottom - r.top)
+}
+
+/// Moves or resizes the window without telling the app it was the user.
+fn Host.place(h: Host, x: i32, y: i32, w: i32, tall: i32, flags: u32) -> bool needs { std.Unsafe, Win } {
+    h.edit { mut s => s.sizing += 1 }
+    let ok = Win.place_window(h.read().window, 0, x, y, w, tall, flags | 0x14) != 0
+    h.edit { mut s => s.sizing -= 1 }
+    ok
+}
+
+/// Makes the window fit the size in points the shell already holds.
+fn Host.fit_window(h: Host) needs { std.Unsafe, Win } {
+    let s = h.read()
+    if s.headless || s.window == 0 { return }
+    let (w, tall) = h.outer(s.w.to_f32(), s.h.to_f32())
+    let _ = h.place(0, 0, w, tall, 2)
+}
+
+/// Takes the drawing size from the window.
+fn Host.measure(h: Host) -> bool needs { std.Unsafe, Win } {
+    let s = h.read()
+    let r = Rect {}
+    if Win.client_rect(s.window, mut r) == 0 || r.right <= 0 || r.bottom <= 0 { return false }
+    let k = s.full_scale()
+    h.edit { mut s =>
+        s.w = size_limit(round(r.right.to_f32() / k).to_u32())
+        s.h = size_limit(round(r.bottom.to_f32() / k).to_u32())
+    }
+    true
+}
+
+fn Host.tell_size(h: Host) needs { std.Unsafe, Win } {
+    let s = h.read()
+    let _ = h.push(RESIZE, 0, (s.w * 16).to_i32(), (s.h * 16).to_i32())
+}
+
+/// Fits a box inside another, moving it first and shrinking it only if it has to.
+fn inside(r: Rect, work: Rect) -> Rect {
+    let w = std.num.min(r.right - r.left, work.right - work.left)
+    let h = std.num.min(r.bottom - r.top, work.bottom - work.top)
+    let x = std.num.max(std.num.min(r.left, work.right - w), work.left)
+    let y = std.num.max(std.num.min(r.top, work.bottom - h), work.top)
+    Rect { left: x, top: y, right: x + w, bottom: y + h }
+}
+
+/// Keeps a normal window on its screen. Returns whether its size had to change.
+fn Host.keep_on_screen(h: Host) -> bool needs { std.Unsafe, Win } {
+    let shrank = false
+    // Moving to a screen with another scale changes the size, so look twice.
+    for _ in 0..2u64 {
+        let s = h.read()
+        if s.headless || s.window == 0 || s.panel || s.has_origin || s.fullscreen || Win.minimized(s.window) != 0 || Win.maximized(s.window) != 0 { break }
+        let r = Rect {}
+        let screen = Screen {}
+        if Win.window_rect(s.window, mut r) == 0 || Win.screen_info(Win.screen_of(s.window, 2), mut screen) == 0 { break }
+        let to = inside(r, screen.work)
+        let w = to.right - to.left
+        let tall = to.bottom - to.top
+        let resized = w != r.right - r.left || tall != r.bottom - r.top
+        if !resized && to.left == r.left && to.top == r.top { break }
+        let dpi = Win.dpi_of(s.window)
+        if !h.place(to.left, to.top, w, tall, 0) || !h.alive() { break }
+        if resized { shrank = h.measure() || shrank }
+        if Win.dpi_of(s.window) == dpi { break }
+    }
+    shrank
+}
+
+fn Host.dress(h: Host) needs { std.Unsafe, Win } {
+    let s = h.read()
+    if s.headless || s.window == 0 { return }
+    let _ = Win.frame_look(s.window, 20, if s.light { 0 } else { 1 }, 4)
+    let _ = Win.frame_look(s.window, 38, if s.overlay { 1 } else { 2 }, 4)
+}
+
+fn Host.toggle_fullscreen(h: Host) -> bool needs { std.Unsafe, Win } {
+    let s = h.read()
+    if s.headless || s.panel || s.window == 0 || s.turning || s.closing { return false }
+    h.edit { mut s => s.turning = true }
+    defer h.edit { mut s => s.turning = false }
+    if s.fullscreen {
+        let _ = Win.set_long(s.window, -16, s.style.to_u64())
+        let _ = Win.set_placement(s.window, s.placement)
+        let _ = Win.place_window(s.window, 0, 0, 0, 0, 0, 0x227)
+    } else {
+        let p = Placement {}
+        let screen = Screen {}
+        let style = Win.get_long(s.window, -16).to_u32()
+        let _ = Win.get_placement(s.window, mut p)
+        if Win.screen_info(Win.screen_of(s.window, 2), mut screen) == 0 { return false }
+        h.edit { mut s => s.style = style; s.placement = p }
+        let _ = Win.set_long(s.window, -16, (style & 0xff30_ffff).to_u64())
+        let r = screen.all
+        let _ = Win.place_window(s.window, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x220)
+    }
+    if !h.alive() { return false }
+    h.edit { mut s => s.fullscreen = !s.fullscreen }
+    true
+}
+
+/// Marks the window as in use, so closing it from inside a callback waits until the call is over.
+fn enter(host: u64) -> Option<Host> needs { std.Unsafe } {
+    if host == 0 { return .None }
+    let h = Host { at: host }
+    if h.read().closing { return .None }
+    h.edit { mut s => s.users += 1 }
+    .Some(h)
+}
+fn Host.leave(h: Host) needs { std.Unsafe, Win } {
+    h.edit { mut s => s.users -= 1 }
+    h.finish_closing()
+}
+fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
+    let s = h.read()
+    if !s.closing || s.users != 0 || s.gone { return }
+    h.edit { mut s => s.gone = true }
+    for id in s.hotkeys { if id != 0 && s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
+    if s.window != 0 {
+        let _ = Win.set_long(s.window, -21, 0)
+        let _ = Win.destroy_window(s.window)
+    }
+    let _ = Win.close_handle(s.wake_event)
+    if s.com { Win.com_stop() }
+    h.edit { mut s => s.window = 0; s.wake_event = 0 }
+}

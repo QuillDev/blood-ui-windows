@@ -1,0 +1,5 @@
+/// The Windows half of Blood's `ui`, written in Blood.
+Workspace {
+    members: ["pkg/ui/tokens", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui", "pkg/ui/render_plan", "pkg/ui/authority", "pkg/abi", "host", "counter"]
+    toolchain: "0.0.22"
+}

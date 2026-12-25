@@ -1,0 +1,12 @@
+/// A window with a button that counts.
+Package {
+    name: "counter"
+    version: "0.1.0"
+    entry: "counter.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "host", allow_ffi: true }
+    ]
+    ffi: Ffi {}
+}
