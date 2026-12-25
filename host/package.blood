@@ -10,6 +10,8 @@ Package {
         symbols: [
             "blood_ui_*", "@indirect", "calloc", "free", "memcpy", "LoadLibraryExA", "GetProcAddress"
             "RegisterClassExW", "CreateWindowExW", "DestroyWindow", "DefWindowProcW", "FindWindowExW", "GetWindowThreadProcessId", "SetWindowLongPtrW", "GetWindowLongPtrW"
+            "ShowWindowAsync", "SetForegroundWindow", "LoadIconW", "GetSystemMetricsForDpi", "SystemParametersInfoW"
+            "DragAcceptFiles", "DragQueryFileW", "DragQueryPoint", "DragFinish"
             "ShowWindow", "UpdateWindow", "SetWindowPos", "SetWindowTextW", "AdjustWindowRectExForDpi", "GetClientRect", "GetWindowRect", "GetDpiForWindow"
             "SetProcessDpiAwarenessContext", "GetWindowPlacement", "SetWindowPlacement", "IsIconic", "IsZoomed", "GetForegroundWindow", "SetWindowDisplayAffinity"
             "UpdateLayeredWindow", "GetDC", "ReleaseDC", "CreateCompatibleDC", "DeleteDC", "CreateDIBSection", "SelectObject", "DeleteObject", "GdiFlush", "BitBlt", "ValidateRect", "PeekMessageW", "TranslateMessage", "DispatchMessageW", "PostMessageW", "MsgWaitForMultipleObjectsEx"
@@ -19,6 +21,6 @@ Package {
             "GetModuleHandleW", "GetCurrentThreadId", "CreateEventW", "SetEvent", "ResetEvent", "WaitForSingleObject", "CloseHandle"
             "AcquireSRWLockExclusive", "ReleaseSRWLockExclusive", "QueryPerformance*", "GetCommandLineW", "SysAllocString", "SysFreeString", "SafeArray*", "DwmGetWindowAttribute", "ClientToScreen", "ScreenToClient", "CreateFileW", "WriteFile", "SetLastError", "CoInitializeEx", "CoUninitialize"
         ]
-        windows: Link { libs: ["user32", "kernel32", "gdi32", "dwmapi", "shcore", "imm32", "ole32", "oleaut32"] }
+        windows: Link { libs: ["shell32", "user32", "kernel32", "gdi32", "dwmapi", "shcore", "imm32", "ole32", "oleaut32"] }
     }
 }

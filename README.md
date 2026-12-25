@@ -6,7 +6,7 @@ The Windows half of [Blood](https://github.com/anomalyco/blood)'s `ui` library, 
 
 ## Try it
 
-You need Blood 0.0.22, and the Windows SDK.
+You need Blood 0.0.23, and the Windows SDK.
 
 ```
 blood pkg lock
@@ -18,7 +18,7 @@ blood build gallery --target x86_64-pc-windows-msvc -o gallery.exe
 
 ## Use it
 
-Copy `host`, `pkg/ui` and `pkg/abi` into your workspace, list them as members the way `workspace.blood` does, and depend on both `ui` and `host`:
+Pin this repository as a submodule and list `host` as a workspace member. The Windows calls require workspace access to `std.Unsafe`. Use one copy of the UI kit: either the example packages under `pkg` listed in `workspace.blood`, or a compatible kit such as `nako-blood-ui/kit` without a second Windows host. Depend on both `ui` and `host`:
 
 ```
 Dep { name: "ui", allow_ffi: true }
@@ -28,6 +28,8 @@ Dep { name: "host", allow_ffi: true }
 `pkg/ui` is Blood 0.0.22's own `ui` with two changes. Its Windows C files are gone, because two copies of the same functions can't be linked. Its limits on memory use (`@budget(max_heap_allocs: 0)`) are gone too, because they would count what this host uses. Its tests, examples and mobile parts are left out.
 
 ## What works
+
+Client-drawn frames support native move, resize, minimize, maximize and restore. `WM_DROPFILES` supplies escaped file URLs at drop time. Mouse input includes right and middle buttons, leave events and precise wheel deltas.
 
 Windows, panels, full screen, mouse, keyboard, input methods, clipboard, hotkeys, screens with different scales, every shape `ui` draws, pictures, text, icons and screen readers.
 

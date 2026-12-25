@@ -4,6 +4,8 @@ namespace host
 @repr(C) @derive(Copy)
 struct Rect { left: i32 = 0, top: i32 = 0, right: i32 = 0, bottom: i32 = 0 }
 @repr(C) @derive(Copy)
+struct Margins { left: i32 = 0, right: i32 = 0, top: i32 = 0, bottom: i32 = 0 }
+@repr(C) @derive(Copy)
 struct Point { x: i32 = 0, y: i32 = 0 }
 @repr(C) @derive(Copy)
 struct Message { window: u64 = 0, kind: u32 = 0, pad: u32 = 0, a: u64 = 0, b: u64 = 0, time: u32 = 0, x: i32 = 0, y: i32 = 0, tail: u32 = 0 }
@@ -40,6 +42,16 @@ pub shareable extern service Win {
     @target(os: "windows") fn window_thread(w: u64, process: u64) -> u32 = "GetWindowThreadProcessId";
     @target(os: "windows") fn set_long(w: u64, i: i32, v: u64) -> u64 = "SetWindowLongPtrW";
     @target(os: "windows") fn get_long(w: u64, i: i32) -> u64 = "GetWindowLongPtrW";
+    @target(os: "windows") fn show_async(w: u64, how: i32) -> i32 = "ShowWindowAsync";
+    @target(os: "windows") fn bring_forward(w: u64) -> i32 = "SetForegroundWindow";
+    @target(os: "windows") fn load_icon(program: u64, id: u64) -> u64 = "LoadIconW";
+    @target(os: "windows") fn metric(key: i32, dpi: u32) -> i32 = "GetSystemMetricsForDpi";
+    @target(os: "windows") fn parameter(action: u32, value: u32, mut out: u32, flags: u32) -> i32 = "SystemParametersInfoW";
+    @target(os: "windows") fn extend_frame(w: u64, margins: Margins) -> i32 = "DwmExtendFrameIntoClientArea";
+    @target(os: "windows") fn accept_files(w: u64, yes: i32) = "DragAcceptFiles";
+    @target(os: "windows") fn dropped_file(d: u64, i: u32, @ptr mut path: Option<[u16]>, n: u32) -> u32 = "DragQueryFileW";
+    @target(os: "windows") fn dropped_at(d: u64, mut at: Point) -> i32 = "DragQueryPoint";
+    @target(os: "windows") fn drop_done(d: u64) = "DragFinish";
     @target(os: "windows") fn show_window(w: u64, how: i32) -> i32 = "ShowWindow";
     @target(os: "windows") fn update_window(w: u64) -> i32 = "UpdateWindow";
     @target(os: "windows") fn place_window(w: u64, after: i64, x: i32, y: i32, wide: i32, tall: i32, flags: u32) -> i32 = "SetWindowPos";
