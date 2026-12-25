@@ -25,6 +25,13 @@ struct Choices { index: u32, style: u32, at: Point, area: Rect }
 pub shareable extern service Win {
     @target(os: "windows") @c_symbol("blood_ui_window_message") fn window_message() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>
 
+    @target(os: "windows") fn shell_enter(shell: u64) -> u32 = "blood_ui_shell_enter";
+    @target(os: "windows") fn shell_leave(shell: u64) -> u32 = "blood_ui_shell_leave";
+    @target(os: "windows") fn inbox_push(inbox: u64, e: ui.engine.HostEvent) -> u32 = "blood_ui_inbox_push";
+    @target(os: "windows") fn inbox_take(inbox: u64, mut out: [ui.engine.HostEvent]) -> u64 = "blood_ui_inbox_take";
+    @target(os: "windows") fn inbox_idle(inbox: u64) -> u32 = "blood_ui_inbox_idle";
+    @target(os: "windows") fn inbox_waking(inbox: u64, woken: u32, on: u32) -> u32 = "blood_ui_inbox_waking";
+
     @target(os: "windows") fn register_class(c: WindowClass) -> u16 = "RegisterClassExW";
     @target(os: "windows") fn create_window(ex: u32, @ptr class: [u16], @ptr title: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, program: u64, extra: u64) -> u64 = "CreateWindowExW";
     @target(os: "windows") fn destroy_window(w: u64) -> i32 = "DestroyWindow";

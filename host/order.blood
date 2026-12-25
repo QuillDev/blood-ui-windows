@@ -9,6 +9,17 @@ struct Sorted<T> { items: Vec<T>, keys: Vec<u32> }
 
 /// Keeps at most `most` things, the base layer's first. `key` gives each one's place, or `DROPPED`.
 fn arrange<T: std.Copy + std.Storable>(from: [T], most: u64, key: T -> u32 from { key }) -> Sorted<T> {
+    // Nearly every frame arrives in order already.
+    let keys: Vec<u32> = Vec.with_capacity(from.len())
+    let last: u32 = 0
+    let tidy = from.len() <= most
+    for i in 0..from.len() {
+        let k = key(from[i])
+        if k == DROPPED || k < last { tidy = false; break }
+        last = k
+        keys.push(k)
+    }
+    if tidy { return Sorted { items: from.to_vec(), keys: move keys } }
     let order: Vec<(u32, u64)> = []
     let base: u64 = 0
     for i in 0..from.len() { if key(from[i]) < OVERLAY { base += 1 } }
@@ -35,6 +46,9 @@ fn arrange<T: std.Copy + std.Storable>(from: [T], most: u64, key: T -> u32 from 
 
 /// Sorts things that already have their places, keeping the order given within each.
 fn in_order<T: std.Copy + std.Storable>(move items: Vec<T>, move keys: Vec<u32>) -> Sorted<T> {
+    let tidy = true
+    for i in 1..keys.len() { if keys[i] < keys[i - 1] { tidy = false; break } }
+    if tidy { return Sorted { items: move items, keys: move keys } }
     let order: Vec<(u32, u64)> = [(keys[i], i) for i in 0..keys.len()]
     order.sort_by { (a: (u32, u64), b: (u32, u64)) -> std.Ordering => a.0.cmp(b.0) }
     Sorted { items: [items[o.1].clone() for o in order], keys: [o.0 for o in order] }
@@ -42,12 +56,8 @@ fn in_order<T: std.Copy + std.Storable>(move items: Vec<T>, move keys: Vec<u32>)
 
 /// Adds something under everything else.
 fn Sorted.put_first<T: std.Copy + std.Storable>(mut s: Sorted<T>, move item: T) {
-    s.items.reverse()
-    s.items.push(move item)
-    s.items.reverse()
-    s.keys.reverse()
-    s.keys.push(0)
-    s.keys.reverse()
+    s.items.insert(0, move item) ?? ()
+    s.keys.insert(0, 0) ?? ()
 }
 
 fn place(flags: u32) -> u32 { ((flags >> 8) & 255) | (if flags & 4 != 0 { OVERLAY } else { 0 }) }

@@ -65,6 +65,8 @@ struct Shell {
     /// What screen readers see. See `reader.blood`.
     reader: u64
 
+    /// The app sends its own events, so the headless script stays quiet.
+    custom: bool
     animating: bool
     next_tick: u64
     script_step: u64
@@ -99,20 +101,29 @@ fn Host.alive(h: Host) -> bool needs { std.Unsafe } { let s = h.read(); !s.closi
 
 fn Host.push(h: Host, kind: u32, mods: u32 = 0, a: i32 = 0, b: i32 = 0) -> bool needs { std.Unsafe, Win } {
     let e = event(kind, mods, a, b, now())
-    h.inbox { mut q => q.push(e) }
+    h.push_event(e)
+}
+fn Host.inbox_at(h: Host) -> u64 { h.at + std.mem.size_of<Shell>() }
+fn Host.push_event(h: Host, e: ui.engine.HostEvent) -> bool needs { Win } {
+    Win.lock(h.at)
+    let ok = Win.inbox_push(h.inbox_at(), e) != 0
+    Win.unlock(h.at)
+    ok
+}
+/// Marks a wake message as sent or arrived. Returns whether one was already on its way.
+fn Host.waking(h: Host, woken: bool, on: bool) -> bool needs { Win } {
+    Win.lock(h.at)
+    let was = Win.inbox_waking(h.inbox_at(), if woken { 1 } else { 0 }, if on { 1 } else { 0 }) != 0
+    Win.unlock(h.at)
+    was
 }
 
 /// Wakes a thread that is waiting in a poll.
 fn Host.wake(h: Host, explicit: bool) needs { std.Unsafe, Win } {
-    let first = h.inbox { mut q =>
-        if explicit { q.woken = true }
-        let first = !q.waking
-        q.waking = true
-        first
-    }
+    let first = !h.waking(explicit, true)
     let s = h.read()
     let _ = Win.set_event(s.wake_event)
-    if first && (s.window == 0 || Win.post(s.window, WAKE, 0, 0) == 0) { h.inbox { mut q => q.waking = false } }
+    if first && (s.window == 0 || Win.post(s.window, WAKE, 0, 0) == 0) { let _ = h.waking(false, false) }
 }
 
 fn now() -> u64 needs { Win } {
@@ -255,22 +266,18 @@ fn Host.toggle_fullscreen(h: Host) -> bool needs { std.Unsafe, Win } {
 }
 
 /// Marks the window as in use, so closing it from inside a callback waits until the call is over.
-fn enter(host: u64) -> Option<Host> needs { std.Unsafe } {
+fn enter(host: u64) -> Option<Host> needs { Win } {
     if host == 0 { return .None }
-    let h = Host { at: host }
-    if h.read().closing { return .None }
-    h.edit { mut s => s.users += 1 }
-    .Some(h)
+    if Win.shell_enter(host) == 0 { .None } else { .Some(Host { at: host }) }
 }
 fn Host.leave(h: Host) needs { std.Unsafe, Win } {
-    h.edit { mut s => s.users -= 1 }
-    h.finish_closing()
+    if Win.shell_leave(h.at) != 0 { h.finish_closing() }
 }
 fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
     let s = h.read()
     if !s.closing || s.users != 0 || s.gone { return }
     h.edit { mut s => s.gone = true }
-    if s.headless && !h.inbox({ mut q => q.custom }) { let _ = h.save(options(command_line()).picture) }
+    if s.headless && !s.custom { let _ = h.save(options(command_line()).picture) }
     for id in s.hotkeys { if id != 0 && s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
     if s.gpu != 0 {
         let g = std.hot.box_into_inner<Gpu>(s.gpu)
@@ -298,4 +305,21 @@ fn Host.drop_key(h: Host, id: u32) -> bool needs { std.Unsafe, Win } {
     if s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) }
     h.edit { mut s => s.hotkeys[i] = 0 }
     true
+}
+
+// Every call starts and ends with these, so they change the shell in place.
+
+@target(os: "windows")
+@export("blood_ui_shell_enter")
+pub fn shell_enter(mut s: Shell) -> u32 {
+    if s.closing { return 0 }
+    s.users += 1
+    1
+}
+/// Returns whether the window was waiting for this call to end before closing.
+@target(os: "windows")
+@export("blood_ui_shell_leave")
+pub fn shell_leave(mut s: Shell) -> u32 {
+    s.users -= 1
+    if s.closing && s.users == 0 { 1 } else { 0 }
 }

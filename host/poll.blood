@@ -38,15 +38,14 @@ fn pump() needs { Win } {
 fn Host.poll(h: Host, wait: u64, mut out: [ui.engine.HostEvent]) -> u64 needs { std.Unsafe, Win } {
     if out.len() == 0 { return 0 }
     let limit = std.num.min(wait, 2000)
-    if h.read().headless && !h.inbox({ mut q => q.custom }) { out[0] = h.script(); return 1 }
+    let s = h.read()
+    if s.headless && !s.custom { out[0] = h.script(); return 1 }
     if !h.read().headless { pump() }
     if h.read().closing { return 0 }
     let s = h.read()
-    let idle = h.inbox { mut q =>
-        let idle = q.count == 0 && !q.quit && !q.woken
-        q.woken = false
-        idle
-    }
+    Win.lock(h.at)
+    let idle = Win.inbox_idle(h.inbox_at()) != 0
+    Win.unlock(h.at)
     let ticking = !s.headless && (s.animating || (s.frame_limit != 0 && !s.quit_sent))
     let at = now()
     if ticking && s.next_tick == 0 { h.edit { mut s => s.next_tick = at } }
@@ -65,7 +64,10 @@ fn Host.poll(h: Host, wait: u64, mut out: [ui.engine.HostEvent]) -> u64 needs { 
         let _ = h.push(TICK)
         h.edit { mut s => s.next_tick = at + FRAME }
     }
-    h.inbox { mut q => q.take(mut out) }
+    Win.lock(h.at)
+    let n = Win.inbox_take(h.inbox_at(), mut out)
+    Win.unlock(h.at)
+    n
 }
 
 /// The same, but `live` hears about size changes at once, even while Windows is dragging the window.

@@ -51,6 +51,7 @@ pub fn blood_ui_adopt(host: u64) -> u64 {
         h.edit { mut s =>
             s.reader = reader
             s.hotkeys = [0; 16]
+            s.custom = true
             s.cursor = arrow
             s.half = 0
             s.mods = 0
@@ -64,7 +65,6 @@ pub fn blood_ui_adopt(host: u64) -> u64 {
             q.count = 0
             q.preedit_len = 0
             q.commit_count = 0
-            q.custom = true
             q.settle_quit()
             let _ = q.push(event(RESIZE, 0, (s.w * 16).to_i32(), (s.h * 16).to_i32(), at))
             let _ = q.push(event(if s.headless || s.focused { FOCUS } else { BLUR }, 0, 0, 0, at))
@@ -201,7 +201,8 @@ pub fn blood_ui_post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u
         defer h.leave()
         let s = h.read()
         let e = event(kind.to_u32(), mods.to_u32(), a.to_i32(), b.to_i32(), now())
-        let ok = h.inbox { mut q => q.custom = true; q.push(e) }
+        if !s.custom { h.edit { mut s => s.custom = true } }
+        let ok = h.push_event(e)
         if ok { h.wake(false) }
         if ok { 1 } else { 0 }
     } }
@@ -292,9 +293,10 @@ pub fn blood_ui_font(host: u64, face: u64, spec: [u8], weight: u64) -> u64 {
         defer h.leave()
         let s = h.read()
         let _ = s
-        let .Some(t) = h.take_text() else { return 0 }
+        let .Claimed(ticket) = std.hot.try_box_ticket<Text>(h.text_box(), TEXT_KEY) else { return 0 }
+        let (lease, t) = std.hot.box_open<Text>(move ticket)
         let ok = t.register(face, text_from(spec), weight)
-        h.put_text(move t)
+        std.hot.box_restore<Text>(move lease, move t)
         if ok { 1 } else { 0 }
     } }
 }
@@ -328,9 +330,10 @@ pub fn blood_ui_measure_text(host: u64, text: [u8], size_pt: f32, weight: u64, f
         let .Some(h) = enter(host) else { return 0.0 }
         defer h.leave()
         let s = h.read()
-        let .Some(t) = h.take_text() else { return 0.0 }
+        let .Claimed(ticket) = std.hot.try_box_ticket<Text>(h.text_box(), TEXT_KEY) else { return 0.0 }
+        let (lease, t) = std.hot.box_open<Text>(move ticket)
         let wide = t.width(s.full_scale(), text, size_pt, weight, text_from(family))
-        h.put_text(move t)
+        std.hot.box_restore<Text>(move lease, move t)
         wide
     } }
 }
@@ -343,9 +346,10 @@ pub fn blood_ui_font_metrics(host: u64, size_pt: f32, face: u64, mut out: [f32])
         let s = h.read()
         let _ = s
         if out.len() < 4 || !std.f32.is_finite(size_pt) || size_pt <= 0.0 { return 0 }
-        let .Some(t) = h.take_text() else { return 0 }
+        let .Claimed(ticket) = std.hot.try_box_ticket<Text>(h.text_box(), TEXT_KEY) else { return 0 }
+        let (lease, t) = std.hot.box_open<Text>(move ticket)
         let m = t.faces[t.slot(face)].metrics.at(std.f32.max(std.f32.round(size_pt * 16.0) / 16.0, 6.0))
-        h.put_text(move t)
+        std.hot.box_restore<Text>(move lease, move t)
         for i in 0..4u64 { out[i] = m[i] }
         4
     } }

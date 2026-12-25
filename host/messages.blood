@@ -75,7 +75,7 @@ fn Host.tell_reader(h: Host) needs { std.Unsafe, Win } { let s = h.read(); tree_
 fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> needs { std.Unsafe, Win } {
     let s = h.read()
     match m {
-        WAKE => h.inbox { mut q => q.waking = false }
+        WAKE => { let _ = h.waking(false, false) }
         0x10 => { let _ = h.push(QUIT) }
         0x84 => return if s.ignores_mouse { .Some(0xffff_ffff_ffff_ffff) } else { .None }
         // Alt alone would freeze the window in a menu it doesn't have.

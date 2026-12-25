@@ -38,8 +38,6 @@ struct Inbox {
     woken: bool
     /// A wake message is already on its way to the window.
     waking: bool
-    /// The app sends its own events, so the headless script stays quiet.
-    custom: bool
     preedit: [u8; 1024]
     preedit_len: u64
     commits: [[u8; 1024]; 16]
@@ -169,4 +167,30 @@ fn Inbox.read_commit(mut b: Inbox, mut out: [u8]) -> u64 {
     b.commit_head = (b.commit_head + 1) % COMMITS
     b.commit_count -= 1
     n
+}
+
+// The busiest calls take the inbox by address, so they work on it in place. `Host.inbox` copies all of it out and back.
+
+@target(os: "windows")
+@export("blood_ui_inbox_push")
+pub fn inbox_push(mut b: Inbox, e: ui.engine.HostEvent) -> u32 { if b.push(e) { 1 } else { 0 } }
+@target(os: "windows")
+@export("blood_ui_inbox_take")
+pub fn inbox_take(mut b: Inbox, mut out: [ui.engine.HostEvent]) -> u64 { b.take(mut out) }
+/// Whether nothing is waiting. Also takes note of a wake with nothing to say.
+@target(os: "windows")
+@export("blood_ui_inbox_idle")
+pub fn inbox_idle(mut b: Inbox) -> u32 {
+    let idle = b.count == 0 && !b.quit && !b.woken
+    b.woken = false
+    if idle { 1 } else { 0 }
+}
+/// Marks a wake message as sent or arrived. Returns whether one was already on its way.
+@target(os: "windows")
+@export("blood_ui_inbox_waking")
+pub fn inbox_waking(mut b: Inbox, woken: u32, on: u32) -> u32 {
+    if woken != 0 { b.woken = true }
+    let was = b.waking
+    b.waking = on != 0
+    if was { 1 } else { 0 }
 }

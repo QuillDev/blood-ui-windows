@@ -2,7 +2,7 @@ namespace host
 
 fn empty() -> Inbox {
     Inbox {
-        ring: [event(0, 0, 0, 0, 0); 256], head: 0, count: 0, quit: false, quit_mods: 0, quit_at: 0, woken: false, waking: false, custom: false,
+        ring: [event(0, 0, 0, 0, 0); 256], head: 0, count: 0, quit: false, quit_mods: 0, quit_at: 0, woken: false, waking: false,
         preedit: [0; 1024], preedit_len: 0, commits: [[0; 1024]; 16], commit_lens: [0; 16], commit_head: 0, commit_count: 0,
     }
 }

@@ -28,39 +28,40 @@ fn Host.put_gpu(h: Host, move g: Gpu, lost: bool) needs { std.Unsafe, Win } {
     }
 }
 
-/// Takes the window's text engine out of its box, opening it the first time. Give it back with `put_text`.
-fn Host.take_text(h: Host) -> Option<Text> needs { std.Unsafe, Win, Words } {
+/// Made once, when building. Working it out hashes the type's whole description.
+const TEXT_KEY: std.hot.BoxKey<Text> = std.hot.box_key<Text>()
+
+/// The box holding the window's text engine, opened the first time. 0 when Windows has no text to offer.
+fn Host.text_box(h: Host) -> u64 needs { std.Unsafe, Win, Words } {
     let s = h.read()
-    if s.text != 0 { .Some(std.hot.box_take<Text>(s.text)) } else { Text.open(s.full_scale()) }
-}
-fn Host.put_text(h: Host, move t: Text) needs { std.Unsafe } {
-    let old = h.read().text
-    if old != 0 { std.hot.box_put<Text>(old, move t); return }
+    if s.text != 0 { return s.text }
+    let .Some(t) = Text.open(s.full_scale()) else { return 0 }
     let at = std.hot.box_new<Text>(move t)
     h.edit { mut s => s.text = at }
+    at
 }
 
 /// Draws a frame with its text and icons. Returns the microseconds it took to hand over.
 fn Host.present(h: Host, move f: Frame, runs: [ui.engine.TextRun], icons: [ui.engine.IconRun], bytes: [u8]) -> u64 needs { std.Unsafe, Win, Words } {
     let from = now()
     let light = h.read().light
-    let .Some(g) = h.take_gpu() else { return 0 }
     let have = f.clips.len()
-    let drew: u64 = 0
-    if h.take_text() is .Some(t) {
-        t.start(f.scale)
-        let p = Sheet { glyphs: [], keys: [], clips: f.clips.clone() }
-        for i in icons { if t.icon_run(i, bytes, f.clips, have, light) is .Some(r) { t.place(mut p, r) } }
-        for i in runs { if text_run(i, bytes, f.clips, have) is .Some(r) { t.place(mut p, r) } }
-        f.glyphs = in_order(move p.glyphs, move p.keys)
-        f.clips = move p.clips
-        // A new renderer has none of the atlas yet.
-        if g.sent == 0 { t.from = 0; t.to = ATLAS }
-        let rows = if t.from < t.to { Option<(u64, u64)>.Some((t.from, t.to)) } else { Option<(u64, u64)>.None }
-        drew = try { if g.render(f, t.atlas, rows)? { 1u64 } else { 0u64 } } catch { Trouble.Vulkan => 2u64 }
-        if drew == 1 { t.from = ATLAS; t.to = 0 }
-        h.put_text(move t)
-    }
+    let .Claimed(ticket) = std.hot.try_box_ticket<Text>(h.text_box(), TEXT_KEY) else { return 0 }
+    // Opened in two steps. Matching on both at once would copy the whole engine, atlas and all.
+    let (lease, t) = std.hot.box_open<Text>(move ticket)
+    let .Some(g) = h.take_gpu() else { std.hot.box_restore<Text>(move lease, move t); return 0 }
+    t.start(f.scale)
+    let p = Sheet { glyphs: [], keys: [], clips: f.clips.clone() }
+    for i in icons { if t.icon_run(i, bytes, f.clips, have, light) is .Some(r) { t.place(mut p, r.0, r.1) } }
+    for i in runs { if text_run(i, bytes, f.clips, have) is .Some(r) { t.place(mut p, r, bytes[i.byte_off.to_u64()..i.byte_off.to_u64() + i.byte_len.to_u64()]) } }
+    f.glyphs = in_order(move p.glyphs, move p.keys)
+    f.clips = move p.clips
+    // A new renderer has none of the atlas yet.
+    if g.sent == 0 { t.from = 0; t.to = ATLAS }
+    let rows = if t.from < t.to { Option<(u64, u64)>.Some((t.from, t.to)) } else { Option<(u64, u64)>.None }
+    let drew = try { if g.render(f, t.atlas, rows)? { 1u64 } else { 0u64 } } catch { Trouble.Vulkan => 2u64 }
+    if drew == 1 { t.from = ATLAS; t.to = 0 }
+    std.hot.box_restore<Text>(move lease, move t)
     h.put_gpu(move g, drew == 2)
     if drew == 1 { (now() - from) / 1000 } else { 0 }
 }

@@ -9,6 +9,7 @@ const USER: u64 = 16
 /// The largest letter kept, in pixels each way.
 const LETTER: u64 = 256
 const MOST_LINES: u64 = 2048
+const TABLE: u64 = 4096
 
 @derive(Copy)
 struct Metrics { unit: f32 = 2048.0, up: f32 = 0.0, down: f32 = 0.0, gap: f32 = 0.0, cap: f32 = 0.0 }
@@ -16,13 +17,19 @@ struct Metrics { unit: f32 = 2048.0, up: f32 = 0.0, down: f32 = 0.0, gap: f32 = 
 struct Face { family: Vec<u16> = [], weight: u64 = 400, fonts: u64 = 0, face: u64 = 0, metrics: Metrics = Metrics {} }
 /// A letter's shape and where it goes, in pixels.
 @derive(Copy)
-struct Letter { face: u64, id: u64, glyph: u32, em: u64, space: bool, step: f32, x: f32, y: f32 }
-@derive(Eq, Hash)
-struct LineKey { slot: u64, em: u64, text: Vec<u8> }
+struct Letter { face: u64, id: u64, glyph: u32, em: u64, space: bool, step: f32, x: f32, y: f32
+    /// Where its four pictures are in `Text.spots`, each a quarter pixel further right. 0 is one not drawn yet.
+    spots: [u32; 4] = [0, 0, 0, 0]
+}
 struct Line { letters: Vec<Letter>, wide: f32 }
+/// A line that was shaped before, and what it was made from.
+struct Kept { hash: u64, slot: u64, em: u64, text: Vec<u8>, line: Line }
 /// Where a letter's picture is in the atlas, and how far it sits from the pen.
 @derive(Copy)
-struct Spot { x: u64 = 0, y: u64 = 0, w: u64 = 0, h: u64 = 0, left: i32 = 0, top: i32 = 0 }
+struct Spot {
+    left: f32 = 0.0, top: f32 = 0.0, any: bool = false
+    size: simd<f16, 2> = std.simd.f16x2.splat(0.0), uv: simd<f16, 2> = std.simd.f16x2.splat(0.0), uv_size: simd<f16, 2> = std.simd.f16x2.splat(0.0)
+}
 
 struct Text {
     z: Zone
@@ -36,8 +43,12 @@ struct Text {
     faces: Vec<Face>
     /// Every font used so far. A letter's key holds its place here.
     known: Vec<u64> = []
-    spots: std.Map<u64, Spot>
-    lines: std.Map<LineKey, Line>
+    /// The pictures in the atlas. The first is empty.
+    spots: Vec<Spot>
+    found: std.Map<u64, u32>
+    lines: Vec<Kept>
+    /// Places in `lines`, counting from 1, by the line's hash.
+    table: Vec<u32>
     atlas: Vec<u8>
     x: u64 = 1
     y: u64 = 1
@@ -76,7 +87,7 @@ fn Text.open(scale: f32) -> Option<Text> needs { std.Unsafe, Win, Words } {
     let (words, scripts) = new_words()
     let t = Text {
         factory: factory, fonts: peek64(out + 8), analyzer: peek64(out + 16), fallback: peek64(out + 24), words: words, scripts: scripts
-        z: move z, scale: scale, faces: Vec.from_fn<Face>(FACES) { _ => Face {} }, spots: std.Map.new(), lines: std.Map.new()
+        z: move z, scale: scale, faces: Vec.from_fn<Face>(FACES) { _ => Face {} }, spots: [Spot {}], found: std.Map.new(), lines: [], table: Vec.filled(TABLE, 0)
         atlas: Vec.zeroed_u8(ATLAS * ATLAS), picture: Win.calloc(LETTER * LETTER, 1)
     }
     let kinds: [(u64, str, str, u64); 8] = [
@@ -109,8 +120,9 @@ fn Text.start(mut t: Text, scale: f32) needs { std.Unsafe, Win } {
     if !t.full && t.scale == scale { return }
     t.scale = scale
     t.full = false
-    t.spots.clear()
-    t.lines.clear()
+    t.spots = [Spot {}]
+    t.found.clear()
+    t.forget_lines()
     for f in t.known { let_go(f) }
     t.known.clear()
     t.atlas = Vec.zeroed_u8(ATLAS * ATLAS)
@@ -302,6 +314,7 @@ fn Text.shape(mut t: Text, f: Face, text: [u8], px: f32) -> Line needs { std.Uns
                 let got = peek32(made).to_u64()
                 if got == 0 || Win.reach(peek64(peek64(t.analyzer) + 64), t.analyzer, letters + from * 2, map, about, len, glyphs, looks, got, face, bits(size).to_u64(), 0, 0, run + 8, empty, 0, 0, 0, steps, offsets) < 0 { continue }
                 let first = line.letters.len()
+                line.letters.reserve(got)
                 for g in 0..got {
                     let step = std.f32.from_bits(peek32(steps + g * 4))
                     line.letters.push(Letter {
@@ -322,21 +335,48 @@ fn Text.shape(mut t: Text, f: Face, text: [u8], px: f32) -> Line needs { std.Uns
     line
 }
 
-/// The same, remembering lines that were shaped before.
-fn Text.line(mut t: Text, slot: u64, text: [u8], px: f32) -> Line needs { std.Unsafe, Win } {
-    let key = LineKey { slot: slot, em: quarters(px), text: text.to_vec() }
-    if t.lines.get_view(key) is .Some(l) { return Line { letters: l.letters.clone(), wide: l.wide } }
-    if t.lines.len() >= MOST_LINES { t.lines.clear() }
-    let f = t.faces[slot].clone()
-    let new = t.shape(f, text, px)
-    let _ = t.lines.put(move key, Line { letters: new.letters.clone(), wide: new.wide })
-    new
+fn Text.forget_lines(mut t: Text) {
+    t.lines.clear()
+    t.table = Vec.filled(TABLE, 0)
 }
 
-/// A letter's picture, drawn a quarter pixel at a time to the right. Empty for a space, or when the atlas is full.
-fn Text.spot(mut t: Text, l: Letter, quarter: u64) -> Spot needs { std.Unsafe, Win } {
+@overflow(wrap)
+fn hash_line(slot: u64, em: u64, text: [u8]) -> u64 {
+    let h: u64 = 0xcbf2_9ce4_8422_2325 ^ (slot << 32) ^ em
+    for b in text { h = (h ^ b.to_u64()) * 0x100_0000_01b3 }
+    h ^ (h >> 32)
+}
+
+/// Shapes a line, or finds it among the ones shaped before. Returns its place in `lines`, which holds until the next call.
+fn Text.line(mut t: Text, slot: u64, text: [u8], px: f32) -> u64 needs { std.Unsafe, Win } {
+    let em = quarters(px)
+    let hash = hash_line(slot, em, text)
+    if t.lines.len() >= MOST_LINES { t.forget_lines() }
+    let at = hash % TABLE
+    while t.table[at] != 0 {
+        let i = t.table[at].to_u64() - 1
+        if t.lines[i].hash == hash && t.lines[i].slot == slot && t.lines[i].em == em && t.lines[i].text.view_of() == text { return i }
+        at = (at + 1) % TABLE
+    }
+    // Lent out rather than copied, since shaping changes the rest of the engine.
+    let f = std.mem.replace(mut t.faces[slot], Face {})
+    let line = t.shape(f, text, px)
+    t.faces[slot] = move f
+    t.lines.push(Kept { hash: hash, slot: slot, em: em, text: text.to_vec(), line: move line })
+    t.table[at] = t.lines.len().to_u32()
+    t.lines.len() - 1
+}
+/// Takes a line's letters out to draw them. Give them back with `keep`.
+fn Text.borrow_line(mut t: Text, i: u64) -> Vec<Letter> {
+    let none: Vec<Letter> = []
+    std.mem.replace(mut t.lines[i].line.letters, move none)
+}
+fn Text.keep(mut t: Text, i: u64, move letters: Vec<Letter>) { t.lines[i].line.letters = move letters }
+
+/// A letter's picture, drawn a quarter pixel at a time to the right. Returns its place in `spots`, or 0 when the atlas is full.
+fn Text.spot(mut t: Text, l: Letter, quarter: u64) -> u32 needs { std.Unsafe, Win } {
     let key = (l.id << 34) | (l.em << 18) | (l.glyph.to_u64() << 2) | quarter
-    if t.spots.get_view(key) is .Some(s) { return s.to_owned() }
+    if t.found.get_cloned(key) is .Some(i) { return i }
     let s = Spot {}
     t.z.used = 0
     let glyph = t.z.many([l.glyph])
@@ -353,10 +393,16 @@ fn Text.spot(mut t: Text, l: Letter, quarter: u64) -> Spot needs { std.Unsafe, W
             let h = std.num.max(r.bottom - r.top, 0).to_u64()
             if w != 0 && h != 0 && w <= LETTER && h <= LETTER && com(look, 4, 0, box, t.picture, w * h) >= 0 {
                 if t.x + w + 1 >= ATLAS { t.x = 1; t.y += t.row + 1; t.row = 0 }
-                if t.y + h + 1 >= ATLAS { t.full = true; let_go(look); return s }
-                let p = std.ffi.Ptr.from_raw<u8>(t.picture)
-                for j in 0..h { for i in 0..w { t.atlas[(t.y + j) * ATLAS + t.x + i] = p.read_at(j * w + i) } }
-                s = Spot { x: t.x, y: t.y, w: w, h: h, left: r.left, top: r.top }
+                if t.y + h + 1 >= ATLAS { t.full = true; let_go(look); return 0 }
+                for j in 0..h {
+                    let row = (t.y + j) * ATLAS + t.x
+                    let _ = Win.copy_out(mut t.atlas.slice_mut(row, row + w), t.picture + j * w, w)
+                }
+                let k = 1.0 / ATLAS.to_f32()
+                s = Spot {
+                    left: r.left.to_f32(), top: r.top.to_f32(), any: true, size: std.simd.f32x2.from_array([w.to_f32(), h.to_f32()]).to_f16()
+                    uv: std.simd.f32x2.from_array([t.x.to_f32() * k, t.y.to_f32() * k]).to_f16(), uv_size: std.simd.f32x2.from_array([w.to_f32() * k, h.to_f32() * k]).to_f16()
+                }
                 if t.from >= t.to { t.from = t.y; t.to = t.y + h } else { t.from = std.num.min(t.from, t.y); t.to = std.num.max(t.to, t.y + h) }
                 t.x += w + 1
                 t.row = std.num.max(t.row, h)
@@ -364,8 +410,10 @@ fn Text.spot(mut t: Text, l: Letter, quarter: u64) -> Spot needs { std.Unsafe, W
         }
         let_go(look)
     }
-    let _ = t.spots.put(key, s)
-    s
+    t.spots.push(s)
+    let i = (t.spots.len() - 1).to_u32()
+    let _ = t.found.put(key, i)
+    i
 }
 
 fn Text.width(mut t: Text, scale: f32, text: [u8], size: f32, weight: u64, family: str) -> f32 needs { std.Unsafe, Win } {
@@ -379,7 +427,8 @@ fn Text.width(mut t: Text, scale: f32, text: [u8], size: f32, weight: u64, famil
         }
     }
     let slot = t.slot(weight)
-    t.line(slot, text, px).wide / scale
+    let i = t.line(slot, text, px)
+    t.lines[i].line.wide / scale
 }
 
 /// How far a font reaches above and below its line, the gap it asks for, and its capitals' height.

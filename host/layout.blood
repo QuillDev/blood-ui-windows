@@ -1,16 +1,16 @@
 /// Places text and icons: which letter goes on which pixel, and what cuts it off.
 namespace host
 
-/// One piece of text to place. An icon is a piece of text too.
+/// How to place one piece of text. An icon is a piece of text too.
 struct Run {
-    text: Vec<u8>, slot: u64, size: f32, rect: [f32; 4], shift: [f32; 2], loose: f32, fade: f32, rgba: [u8; 4]
+    slot: u64, size: f32, rect: [f32; 4], shift: [f32; 2], loose: f32, fade: f32, rgba: [u8; 4]
     align: u8, clip: Option<ui.engine.ClipRect>, key: u32
 }
 /// Letters ready to draw, with the layer and band of each, and the frame's clips.
 struct Sheet { glyphs: Vec<ui.engine.GlyphInst>, keys: Vec<u32>, clips: Vec<ui.engine.ClipRect> }
 /// What every letter of a run shares.
 @derive(Copy)
-struct Pen { color: [f32; 4], clip: u32, key: u32, dx: f32, dy: f32, loose: f32 }
+struct Pen { color: simd<f16, 4>, clip: u32, key: u32, dx: f32, dy: f32, loose: f32 }
 
 fn four(v: simd<f32, 4>) -> [f32; 4] { std.simd.f32x4.to_array(v) }
 fn finite(v: [f32]) -> bool {
@@ -43,7 +43,7 @@ fn text_run(r: ui.engine.TextRun, bytes: [u8], clips: [ui.engine.ClipRect], have
     let .Some((clip, band)) = named_clip(r.clip, r.align & 64 != 0, r.align & 8 != 0, clips, have) else { return .None }
     let s = std.simd.f32x2.to_array(r.shift)
     .Some(Run {
-        text: bytes[from..end].to_vec(), slot: r.face.to_u64(), size: std.f32.max(r.size_milli.to_f32() / 16.0, 6.0), rect: four(r.rect)
+        slot: r.face.to_u64(), size: std.f32.max(r.size_milli.to_f32() / 16.0, 6.0), rect: four(r.rect)
         shift: if finite(s) { s } else { [0.0, 0.0] }, loose: if std.f32.is_finite(r.loose) { std.f32.clamp(r.loose, 0.0, 1.0) } else { 0.0 }
         fade: if std.f32.is_finite(r.fade_y) { r.fade_y } else { 0.0 }, rgba: r.rgba, align: r.align, clip: clip
         key: band | (if r.align & 128 != 0 { OVERLAY } else { 0 })
@@ -51,7 +51,7 @@ fn text_run(r: ui.engine.TextRun, bytes: [u8], clips: [ui.engine.ClipRect], have
 }
 
 /// An icon as a run of one centred character.
-fn Text.icon_run(mut t: Text, r: ui.engine.IconRun, bytes: [u8], clips: [ui.engine.ClipRect], have: u64, light: bool) -> Option<Run> needs { std.Unsafe, Win } {
+fn Text.icon_run(mut t: Text, r: ui.engine.IconRun, bytes: [u8], clips: [ui.engine.ClipRect], have: u64, light: bool) -> Option<(Run, Vec<u8>)> needs { std.Unsafe, Win } {
     let kind = r.kind & 3
     let from = r.byte_off.to_u64()
     let end = from + r.byte_len.to_u64()
@@ -80,30 +80,25 @@ fn Text.icon_run(mut t: Text, r: ui.engine.IconRun, bytes: [u8], clips: [ui.engi
     let ink: u8 = if light { 28 } else { 235 }
     let plain = (kind != ui.engine.ICON_SYMBOL || r.weight & 8 != 0) && r.rgba[0] == 0 && r.rgba[1] == 0 && r.rgba[2] == 0
     let band = (r.weight & 0xf0).to_u32() | ((r.kind & 0x3c) >> 2).to_u32()
-    .Some(Run {
-        text: move letters, slot: if own { ICONS } else { 0 }, size: std.f32.max(size, 6.0), rect: rect, shift: [0.0, 0.0], loose: 0.0, fade: 0.0
+    .Some((Run {
+        slot: if own { ICONS } else { 0 }, size: std.f32.max(size, 6.0), rect: rect, shift: [0.0, 0.0], loose: 0.0, fade: 0.0
         rgba: if plain { [ink, ink, ink, r.rgba[3]] } else { r.rgba }, align: 5, clip: clip, key: band | (if r.kind & 128 != 0 { OVERLAY } else { 0 })
-    })
+    }, move letters))
 }
 
-fn Text.letter(mut t: Text, mut p: Sheet, pen: Pen, l: Letter, x: f32, base: f32) needs { std.Unsafe, Win } {
+fn Text.letter(mut t: Text, mut p: Sheet, pen: Pen, mut l: Letter, x: f32, base: f32) needs { std.Unsafe, Win } {
     if p.glyphs.len() >= MOST_GLYPHS || !std.f32.is_finite(x) || !std.f32.is_finite(base) { return }
     let whole_x = std.f32.floor(x)
     let quarter = std.num.min(((x - whole_x) * 4.0).to_u64(), 3)
-    let s = t.spot(l, quarter)
-    if s.w == 0 { return }
+    if l.spots[quarter] == 0 { l.spots[quarter] = t.spot(l, quarter) }
+    let s = t.spots[l.spots[quarter].to_u64()]
+    if !s.any { return }
     let y = std.f32.round(base - l.y)
-    let at = [whole_x + s.left.to_f32(), y + s.top.to_f32()]
+    let at = [whole_x + s.left, y + s.top]
     if pen.dx != 0.0 || pen.dy != 0.0 || pen.loose != 0.0 {
         at = [at[0] + pen.dx + pen.loose * (x - whole_x - 0.25 * quarter.to_f32()), at[1] + pen.dy + pen.loose * (base - l.y - y)]
     }
-    let k = 1.0 / ATLAS.to_f32()
-    p.glyphs.push(ui.engine.GlyphInst {
-        pos: std.simd.f32x2.from_array(at), color: std.simd.f32x4.from_array(pen.color).to_f16()
-        size: std.simd.f32x2.from_array([s.w.to_f32(), s.h.to_f32()]).to_f16()
-        uv_pos: std.simd.f32x2.from_array([s.x.to_f32() * k, s.y.to_f32() * k]).to_f16()
-        uv_size: std.simd.f32x2.from_array([s.w.to_f32() * k, s.h.to_f32() * k]).to_f16(), clip_ix: pen.clip
-    })
+    p.glyphs.push(ui.engine.GlyphInst { pos: std.simd.f32x2.from_array(at), color: pen.color, size: s.size, uv_pos: s.uv, uv_size: s.uv_size, clip_ix: pen.clip })
     p.keys.push(pen.key)
 }
 
@@ -137,7 +132,7 @@ fn breaks(letters: [Letter], wide: f32) -> Vec<(u64, u64)> {
     out
 }
 
-fn Text.place(mut t: Text, mut p: Sheet, r: Run) needs { std.Unsafe, Win } {
+fn Text.place(mut t: Text, mut p: Sheet, r: Run, text: [u8]) needs { std.Unsafe, Win } {
     let k = t.scale
     let slot = if r.slot == ICONS && r.align == 5 { ICONS } else { t.slot(r.slot) }
     if !finite(r.rect) || r.rect[2] <= 1.0 || r.rect[3] <= 1.0 || t.faces[slot].face == 0 || p.clips.len() >= MOST_CLIPS { return }
@@ -160,7 +155,7 @@ fn Text.place(mut t: Text, mut p: Sheet, r: Run) needs { std.Unsafe, Win } {
     let on: u32 = if r.align & 16 != 0 { 1 } else if r.align & 32 != 0 { 2 } else { 0 }
     let a = r.rgba[3].to_f32() / 255.0
     let pen = Pen {
-        color: [ui.srgb_u8_to_linear(r.rgba[0]) * a, ui.srgb_u8_to_linear(r.rgba[1]) * a, ui.srgb_u8_to_linear(r.rgba[2]) * a, a]
+        color: std.simd.f32x4.from_array([ui.srgb_u8_to_linear(r.rgba[0]) * a, ui.srgb_u8_to_linear(r.rgba[1]) * a, ui.srgb_u8_to_linear(r.rgba[2]) * a, a]).to_f16()
         clip: clip | (on << 30), key: r.key, dx: r.shift[0] * k, dy: r.shift[1] * k, loose: r.loose
     }
     let px = r.size * k
@@ -173,36 +168,47 @@ fn Text.place(mut t: Text, mut p: Sheet, r: Run) needs { std.Unsafe, Win } {
         let pitch = m[0] + m[1] + m[2]
         let base = top + pitch - m[1]
         let from: u64 = 0
-        while from <= r.text.len() {
+        while from <= text.len() {
             let end = from
-            while end < r.text.len() && r.text[end] != 10 { end += 1 }
-            let line = t.line(slot, r.text.view_of()[from..end], px)
-            for part in breaks(line.letters, wide) {
-                if base + m[1] > top + tall + 0.5 { return }
+            while end < text.len() && text[end] != 10 { end += 1 }
+            let n = t.line(slot, text[from..end], px)
+            let letters = t.borrow_line(n)
+            for part in breaks(letters, wide) {
+                if base + m[1] > top + tall + 0.5 { t.keep(n, move letters); return }
                 let x = left
-                for i in part.0..part.1 { let l = line.letters[i]; t.letter(mut p, pen, l, x + l.x, base); x += l.step }
+                for i in part.0..part.1 { t.letter(mut p, pen, mut letters[i], x + letters[i].x, base); x += letters[i].step }
                 base += pitch
             }
+            t.keep(n, move letters)
             from = end + 1
         }
         return
     }
-    let line = t.line(slot, r.text, px)
-    let keep = line.letters.len()
-    let total = line.wide
+    let n = t.line(slot, text, px)
+    let total = t.lines[n].line.wide
     let dots: Option<Letter> = .None
-    if total > (r.rect[2] + 1.0) * k && r.rect[2] > 20.0 {
+    let room: f32 = 0.0
+    let cut_short = total > (r.rect[2] + 1.0) * k && r.rect[2] > 20.0
+    if cut_short {
         let more = t.line(slot, std.bytes.of_str("…").view_of(), px)
-        if more.letters.len() != 0 { dots = .Some(more.letters[0]) }
+        if t.lines[more].line.letters.len() != 0 { dots = .Some(t.lines[more].line.letters[0]) }
+        room = t.lines[more].line.wide
+        // Finding the dots may have moved the line.
+        n = t.line(slot, text, px)
+    }
+    let letters = t.borrow_line(n)
+    let keep = letters.len()
+    if cut_short {
         total = 0.0
         keep = 0
-        while keep < line.letters.len() && total + line.letters[keep].step <= wide - more.wide { total += line.letters[keep].step; keep += 1 }
-        total += more.wide
+        while keep < letters.len() && total + letters[keep].step <= wide - room { total += letters[keep].step; keep += 1 }
+        total += room
     }
     let spare = std.f32.max(wide - total, 0.0)
     let x = left + (match r.align & 3 { 1 => spare * 0.5, 2 => spare, _ => 0.0 })
     // Centred on the capitals' height when asked, or on the whole line.
     let base = top + (if r.align & 4 != 0 && m[3] > 0.0 { tall + m[3] } else { tall + m[0] - m[1] }) * 0.5
-    for i in 0..keep { let l = line.letters[i]; t.letter(mut p, pen, l, x + l.x, base); x += l.step }
-    if dots is .Some(d) { t.letter(mut p, pen, d, x + d.x, base) }
+    for i in 0..keep { t.letter(mut p, pen, mut letters[i], x + letters[i].x, base); x += letters[i].step }
+    t.keep(n, move letters)
+    if dots is .Some(d) { let last = d; t.letter(mut p, pen, mut last, x + last.x, base) }
 }
