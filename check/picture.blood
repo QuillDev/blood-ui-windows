@@ -1,0 +1,83 @@
+/// One frame with every kind of thing the host draws, saved as `check.png`.
+namespace check
+
+fn f4(a: f32, b: f32, c: f32, d: f32) -> simd<f32, 4> { std.simd.f32x4.from_array([a, b, c, d]) }
+fn h4(a: f32, b: f32, c: f32, d: f32) -> simd<f16, 4> { f4(a, b, c, d).to_f16() }
+fn quad(kind: u32, flags: u32, x: f32, y: f32, radius: f32, border: simd<f16, 4>, shadow: simd<f16, 4>) -> ui.engine.QuadInst {
+    ui.engine.QuadInst {
+        rect: f4(x, y, 60.0, 44.0), clip: f4(0.0, 0.0, 0.0, 0.0), kind: kind, flags: flags, radii: h4(radius, radius, radius, radius * 0.5)
+        border: border, fill: h4(0.1, 0.25, 0.5, 0.8), second_ink: h4(0.5, 0.4, 0.1, 0.9), shadow: shadow
+    }
+}
+fn stroke(kind: u32, cap: u32, ctrl: simd<f32, 4>, end: simd<f32, 4>, arc: simd<f16, 4>) -> ui.engine.StrokeInst {
+    ui.engine.StrokeInst { ctrl: ctrl, end_w: end, arc: arc, ink: h4(0.7, 0.2, 0.3, 1.0), meta: std.simd.u32x4.from_array([ui.engine.NO_CLIP, 128, cap, kind]) }
+}
+fn run(at: simd<f32, 4>, from: u64, to: u64, align: u8, shift: f32, fade: f32, clip: simd<f32, 4>) -> ui.engine.TextRun {
+    ui.engine.TextRun {
+        rect: at, clip: clip, byte_off: from.to_u32(), byte_len: (to - from).to_u32(), size_milli: 224, face: 0, align: align, rgba: [230, 235, 240, 255]
+        shift: std.simd.f32x2.from_array([shift, shift * 0.5]), loose: if shift == 0.0 { 0.0 } else { 0.5 }, fade_y: fade
+    }
+}
+fn icon(kind: u8, x: f32, from: u64, to: u64) -> ui.engine.IconRun {
+    ui.engine.IconRun { rect: f4(x, 250.0, 26.0, 26.0), clip: f4(0.0, 0.0, 0.0, 0.0), byte_off: from.to_u32(), byte_len: (to - from).to_u32(), size_milli: 0, kind: kind, weight: 0, rgba: [120, 200, 250, 255] }
+}
+
+fn picture() -> str needs { ui.WindowHost } {
+    let host = ui.WindowHost.open(420, 300, bytes("Picture"), 0x100)
+    let none = h4(0.0, 0.0, 0.0, 0.0)
+    let whole = f4(0.0, 0.0, 0.0, 0.0)
+    let pixels: Vec<u8> = []
+    for y in 0..16u64 { for x in 0..16u64 { pixels.push_bytes([(x * 16).to_u8(), (y * 16).to_u8(), 128, if (x + y) % 5 == 0 { 90 } else { 255 }]) } }
+    let id = ui.WindowHost.image(host, 0, pixels, 16, 16)
+    let outside = ui.WindowHost.upload_external(host, 3, pixels, 16, 16, 64, 1)
+    let clips = [
+        ui.engine.ClipRect { rect: f4(300.0, 12.0, 40.0, 30.0), radii: f4(12.0, 0.0, 12.0, 4.0) }
+        ui.engine.ClipRect { rect: f4(12.0, 180.0, 150.0, 50.0), radii: f4(10.0, 10.0, 10.0, 10.0) }
+    ]
+    let quads = [
+        quad(0, 2 << 8, 12.0, 12.0, 8.0, h4(1.0, 0.0, 0.0, 0.0), h4(6.0, 3.0, 0.0, 0.5))
+        quad(0, 1, 84.0, 12.0, 14.0, h4(2.0, 0.0, 0.0, 0.0), none)
+        quad(4, 0, 156.0, 12.0, 0.0, none, none)
+        quad(5, 0, 228.0, 12.0, 6.0, h4(1.0, 0.0, 0.0, 0.0), h4(1.0, 0.3, 0.0, 0.0))
+        quad(0, 32, 290.0, 6.0, 0.0, none, none)
+        quad(2, 0, 356.0, 12.0, 10.0, h4(1.0, 14.0, 0.08, 0.2), h4(0.6, 0.5, 0.03, 0.0))
+        quad(0, 1 << 8, 30.0, 24.0, 0.0, none, none)
+        quad(1, 1 << 8, 100.0, 20.0, 12.0, none, none)
+        quad(3, 4, 340.0, 230.0, 22.0, h4(1.0, 14.0, 0.08, 0.0), h4(0.6, 0.5, 0.03, 0.0))
+        quad(0, 32 | (9 << 16), 200.0, 100.0, 0.0, none, none)
+    ]
+    let tri = ui.engine.TriInst {
+        a: std.simd.f32x2.from_array([20.0, 80.0]), b: std.simd.f32x2.from_array([80.0, 90.0]), c: std.simd.f32x2.from_array([36.0, 130.0])
+        ink_a: h4(0.8, 0.1, 0.1, 1.0), ink_b: h4(0.1, 0.8, 0.1, 1.0), ink_c: h4(0.1, 0.1, 0.8, 1.0), meta: std.simd.u32x4.from_array([ui.engine.NO_CLIP, 0, 0, 0])
+    }
+    let sharp = ui.engine.TriInst { a: tri.b, b: std.simd.f32x2.from_array([96.0, 134.0]), meta: std.simd.u32x4.from_array([ui.engine.NO_CLIP, 8 | 16, 0, 0]), ..tri }
+    let strokes = [
+        stroke(0, 1, f4(110.0, 80.0, 140.0, 105.0), f4(170.0, 130.0, 2.0, 78.0), h4(0.0, 1.0, 0.0, 0.0))
+        stroke(1, 0, f4(180.0, 130.0, 210.0, 60.0), f4(240.0, 130.0, 1.5, 100.0), h4(0.1, 0.9, 20.0, 0.0))
+        stroke(1, 16, f4(180.0, 145.0, 210.0, 75.0), f4(240.0, 145.0, 1.0, 100.0), h4(0.0, 1.0, 0.0, 8.0))
+        stroke(2, 1, f4(280.0, 105.0, 0.4, 5.0), f4(22.0, 0.0, 3.0, 101.0), h4(0.0, 0.8, 0.0, 0.0))
+    ]
+    let images = [
+        ui.engine.ImageInst { rect: f4(320.0, 80.0, 40.0, 40.0), clip: whole, uv: f4(0.0, 0.0, 1.0, 1.0), tint: h4(1.0, 1.0, 1.0, 1.0), image: id.to_u32(), flags: 0 }
+        ui.engine.ImageInst { rect: f4(368.0, 80.0, 40.0, 40.0), clip: f4(368.0, 80.0, 40.0, 25.0), uv: f4(0.2, 0.2, 0.8, 0.8), tint: h4(0.5, 0.5, 0.5, 0.5), image: 0x8000_0003, flags: 0 }
+        ui.engine.ImageInst { rect: f4(368.0, 130.0, 20.0, 20.0), clip: whole, uv: f4(0.0, 0.0, 1.0, 1.0), tint: h4(1.0, 1.0, 1.0, 1.0), image: 200, flags: 0 }
+    ]
+    let words = "The quick brown fox jumps over the lazy dog, then naps.\nNew line 日本語starxmark/tmp/😀"
+    let end = words.len()
+    let slot = f4(std.f32.from_bits(1), 0.0, 0.0, 0.0)
+    let runs = [
+        run(f4(12.0, 180.0, 150.0, 70.0), 0, 56 + 9, 0, 0.0, 0.0, slot)
+        run(f4(180.0, 180.0, 120.0, 20.0), 0, 40, 1, 0.0, 0.0, whole)
+        run(f4(180.0, 204.0, 120.0, 20.0), 4, 9, 2 | 4, 0.37, 0.0, whole)
+        run(f4(310.0, 170.0, 100.0, 60.0), 0, 55, 0x20, 0.0, 10.0, f4(310.0, 170.0, 100.0, 50.0))
+    ]
+    runs[0].align = 64
+    let icons = [icon(0, 180.0, end - 18, end - 14), icon(0, 214.0, end - 14, end - 9), icon(1, 248.0, end - 9, end - 4), icon(2, 282.0, end - 4, end)]
+    let us = ui.WindowHost.present_frame(host, quads, [tri, sharp], icons, runs, bytes(words), strokes, images, clips, 6, 8 * 256)
+    let _ = us
+    let saved = ui.WindowHost.screenshot(host, bytes("check.png"))
+    let freed = ui.WindowHost.release_image(host, id)
+    let cleared = ui.WindowHost.clear_external(host, 3)
+    let _ = ui.WindowHost.close(host)
+    "$id $outside $saved $freed $cleared"
+}

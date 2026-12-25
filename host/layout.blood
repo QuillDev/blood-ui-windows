@@ -74,6 +74,8 @@ fn Text.icon_run(mut t: Text, r: ui.engine.IconRun, bytes: [u8], clips: [ui.engi
         let wide = t.width(t.scale, letters, std.f32.max(size, 1.0), 0, "")
         if wide > side { size = size * side * 0.96 / wide }
     }
+    // Sizes are kept to a sixteenth of a point, as `ui` keeps text.
+    size = std.f32.round(std.f32.clamp(size, 1.0, 4095.0) * 16.0) / 16.0
     // Icons that bring their own colours come as black, so they take the text's colour here.
     let ink: u8 = if light { 28 } else { 235 }
     let plain = (kind != ui.engine.ICON_SYMBOL || r.weight & 8 != 0) && r.rgba[0] == 0 && r.rgba[1] == 0 && r.rgba[2] == 0
