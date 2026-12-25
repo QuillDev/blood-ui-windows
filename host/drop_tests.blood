@@ -1,0 +1,8 @@
+namespace host
+
+test "a drop preserves local and share paths as separate escaped file URLs" {
+    let list: Vec<u8> = []
+    add_file(mut list, std.bytes.of_str(r"D:\two words\日#%.txt").view_of())
+    add_file(mut list, std.bytes.of_str(r"\\server\share\a.txt").view_of())
+    assert std.text.from_utf8_lossy(list) == "file:///D:/two%20words/%E6%97%A5%23%25.txt\r\nfile:////server/share/a.txt\r\n"
+}

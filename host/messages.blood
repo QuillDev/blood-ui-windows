@@ -25,9 +25,9 @@ fn Host.tell_mods(h: Host) -> u32 needs { std.Unsafe, Win } {
     m
 }
 
-fn Host.pointer(h: Host, kind: u32, at: u64) needs { std.Unsafe, Win } {
+fn Host.pointer(h: Host, kind: u32, at: u64, button: u32 = 0) needs { std.Unsafe, Win } {
     let k = h.read().full_scale()
-    let _ = h.push(kind, mods_now(), sixteenths(low(at).to_f32() / k), sixteenths(high(at).to_f32() / k))
+    let _ = h.push(kind, mods_now() | (button << 16), sixteenths(low(at).to_f32() / k), sixteenths(high(at).to_f32() / k))
 }
 
 /// The user changed the size. While dragging, Windows holds the thread, so the app draws from its callback.
@@ -77,6 +77,11 @@ fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> need
     match m {
         WAKE => { let _ = h.waking(false, false) }
         0x10 => { let _ = h.push(QUIT) }
+        0x83 => {
+            if !s.frameless || a == 0 || s.fullscreen { return .None }
+            if Win.maximized(window) != 0 { inset_frame(window, b) }
+        }
+        0x233 => h.take_drop(a)
         0x84 => return if s.ignores_mouse { .Some(0xffff_ffff_ffff_ffff) } else { .None }
         // Alt alone would freeze the window in a menu it doesn't have.
         0x112 => return if a & 0xfff0 == 0xf100 && b != 0x20 { .Some(0) } else { .None }
@@ -137,15 +142,19 @@ fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> need
             }
             h.pointer(MOVE, b)
         }
-        0x2a3 => h.edit { mut s => s.tracked = false }
-        0x201 => { let _ = Win.capture(window); h.pointer(DOWN, b) }
-        0x202 => {
-            if Win.captured() == window { let _ = Win.release_capture() }
-            h.pointer(UP, b)
+        0x2a3 => {
+            h.edit { mut s => s.tracked = false }
+            let _ = h.push(MOVE, 0, -16, -16)
         }
-        // One notch of the wheel is 120, and moves 24 points.
-        0x20a => { let _ = h.push(SCROLL, mods_now(), 0, sixteenths(high(a).to_f32() / 5.0)) }
-        0x20e => { let _ = h.push(SCROLL, mods_now(), sixteenths(-high(a).to_f32() / 5.0)) }
+        0x201 | 0x204 | 0x207 => {
+            let _ = Win.capture(window)
+            h.pointer(DOWN, b, (m - 0x201) / 3)
+        }
+        0x202 | 0x205 | 0x208 => {
+            if a & 0x13 == 0 && Win.captured() == window { let _ = Win.release_capture() }
+            h.pointer(UP, b, (m - 0x202) / 3)
+        }
+        0x20a | 0x20e => h.wheel(high(a), m == 0x20e)
         0x100 => return h.key_down(a, b, false)
         0x104 => return h.key_down(a, b, true)
         0x101 => { let _ = h.tell_mods() }

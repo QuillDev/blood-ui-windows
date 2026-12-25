@@ -29,7 +29,12 @@ struct Shell {
     no_key: bool
     ignores_mouse: bool
     light: bool
+    frameless: bool
     fullscreen: bool
+    drop_x: f32
+    drop_y: f32
+    drop_list: u64
+    drop_len: u64
     turning: bool
     focused: bool
     tracked: bool
@@ -172,6 +177,7 @@ fn Host.outer(h: Host, w: f32, tall: f32) -> (i32, i32) needs { std.Unsafe, Win 
     let s = h.read()
     let k = s.full_scale()
     let r = Rect { right: round(w * k), bottom: round(tall * k) }
+    if s.frameless { return (r.right, r.bottom) }
     let dpi = Win.dpi_of(s.window)
     let _ = Win.outer_rect(mut r, Win.get_long(s.window, -16).to_u32(), 0, Win.get_long(s.window, -20).to_u32(), if dpi < 48 { 96 } else { dpi })
     (r.right - r.left, r.bottom - r.top)
@@ -307,6 +313,7 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
         t.close()
         h.edit { mut s => s.text = 0 }
     }
+    Win.release(s.drop_list)
     tree_close(s.reader)
     if s.window != 0 {
         let _ = Win.set_long(s.window, -21, 0)

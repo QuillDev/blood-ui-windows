@@ -1,0 +1,77 @@
+/// Explorer gives us UTF-16 paths at drop time, not a drag-in-progress notification.
+namespace host
+
+fn add_file(mut list: Vec<u8>, path: [u8]) {
+    if path.len() == 0 { return }
+    // Leave the authority empty even for a share, preserving its two leading slashes.
+    let share = path.len() > 1 && path[0] == '\\' && path[1] == '\\'
+    let prefix = std.bytes.of_str(if share { "file://" } else { "file:///" })
+    for c in prefix.view_of() { list.push(c) }
+    let digits = std.bytes.of_str("0123456789ABCDEF")
+    let hex = digits.view_of()
+    for c in path {
+        if c == '\\' { list.push('/') }
+        else if (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '/' || c == ':' || c == '.' || c == '_' || c == '-' || c == '~' { list.push(c) }
+        else {
+            list.push('%')
+            list.push(hex[(c >> 4).to_u64()])
+            list.push(hex[(c & 15).to_u64()])
+        }
+    }
+    list.push(13)
+    list.push(10)
+}
+
+fn Host.take_drop(h: Host, d: u64) needs { std.Unsafe, Win } {
+    defer Win.drop_done(d)
+    let none: Option<[u16]> = .None
+    let count = Win.dropped_file(d, 0xffff_ffff, mut none, 0)
+    let list: Vec<u8> = []
+    for i in 0u32..count {
+        let n = Win.dropped_file(d, i, mut none, 0)
+        if n == 0 || n > 32_767 { continue }
+        let path: Vec<u16> = Vec.filled(n.to_u64() + 1, 0)
+        let buf: Option<[u16]> = .Some(path.view_of_mut())
+        if Win.dropped_file(d, i, mut buf, n + 1) == n { add_file(mut list, utf8(path[0..n.to_u64()])) }
+    }
+    let at = Point {}
+    let _ = Win.dropped_at(d, mut at)
+    let k = h.read().full_scale()
+    let p = if list.len() == 0 { 0 } else { Win.calloc(list.len(), 1) }
+    if p != 0 { let _ = Win.copy_in(p, list, list.len()) }
+    Win.release(h.read().drop_list)
+    h.edit { mut s =>
+        s.drop_list = p
+        s.drop_len = if p == 0 { 0 } else { list.len() }
+        s.drop_x = at.x.to_f32() / k
+        s.drop_y = at.y.to_f32() / k
+    }
+}
+
+@target(os: "windows")
+@export("blood_ui_drop_point")
+pub fn blood_ui_drop_point(host: u64, mut out: [f32]) -> u64 {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if out.len() >= 2 { out[0] = s.drop_x; out[1] = s.drop_y }
+        0
+    } }
+}
+
+@target(os: "windows")
+@export("blood_ui_drop_read")
+pub fn blood_ui_drop_read(host: u64, mut out: [u8]) -> u64 {
+    provide { std.Unsafe } { provide { Win, Words, Reader } {
+        let .Some(h) = enter(host) else { return 0 }
+        defer h.leave()
+        let s = h.read()
+        if out.len() == 0 { return s.drop_len }
+        if s.drop_len == 0 || out.len() < s.drop_len { return 0 }
+        let _ = Win.copy_out(mut out, s.drop_list, s.drop_len)
+        h.edit { mut s => s.drop_list = 0; s.drop_len = 0 }
+        Win.release(s.drop_list)
+        s.drop_len
+    } }
+}

@@ -12,7 +12,7 @@ fn register() needs { std.Unsafe, Win } {
     // Fails harmlessly when the class is already there.
     let _ = Win.register_class(WindowClass {
         size: 80, style: 3, message: Win.window_message().raw(), class_extra: 0, window_extra: 0, instance: Win.program(0)
-        icon: 0, cursor: 0, brush: 0, menu: 0, name: at, small: 0
+        icon: Win.load_icon(Win.program(0), 1), cursor: 0, brush: 0, menu: 0, name: at, small: 0
     })
 }
 
@@ -35,6 +35,7 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
         s.hidden = flag(kind, 0x80)
         s.overlay = overlay
         s.panel = overlay || kind & 0x7f == 1
+        s.frameless = !s.panel && flag(kind, 0x1_0000)
         s.no_key = overlay || flag(kind, 0x200)
         s.ignores_mouse = flag(kind, 0x400)
         s.light = flag(kind, 0x4000)
@@ -73,6 +74,12 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
     h.fit_window()
     if h.keep_on_screen() { h.tell_size() }
     h.dress()
+    if s.frameless {
+        // One pixel keeps the system shadow.
+        let _ = Win.extend_frame(window, Margins { top: 1 })
+        let _ = h.place(0, 0, 0, 0, 0x23)
+    }
+    Win.accept_files(window, 1)
     if !s.hidden {
         let _ = Win.show_window(window, if s.no_key { 4 } else { 5 })
         let _ = Win.update_window(window)
