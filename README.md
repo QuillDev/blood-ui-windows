@@ -43,7 +43,7 @@ Overlays, and windows that ignore the mouse, let the desktop show through where 
 
 ## What doesn't, yet
 
-- It has only run under Wine, not on a real Windows PC.
+- It has had one quick try by hand on a real Windows PC, where it seemed to work. The comparisons above were all made under Wine.
 - Windows' backdrop showing through an ordinary window is written but untested, because Wine has no backdrop.
 - An ordinary window whose first frame is solid stays solid. The C host lets it change later.
 - Starting over after losing the graphics card is written but untested.
