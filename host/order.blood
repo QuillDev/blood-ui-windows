@@ -177,3 +177,34 @@ fn stroke(s: ui.engine.StrokeInst) -> vulkan.StrokeInst {
 fn image(m: ui.engine.ImageInst) -> vulkan.ImageInst {
     vulkan.ImageInst { rect: m.rect, clip: m.clip, uv: m.uv, tint: m.tint, image: m.image, flags: m.flags }
 }
+
+fn layers(w: u32, h: u32, scale: f32, side: f32,
+    quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], images: [ui.engine.ImageInst],
+    strokes: [ui.engine.StrokeInst], clips: [ui.engine.ClipRect]) -> Frame {
+    let have = std.num.min(clips.len(), MOST_CLIPS)
+    let all = arrange<ui.engine.QuadInst, vulkan.QuadInst>(quads, MOST_QUADS - 1, quad) { q => placed(q.flags, have) }
+    if side > 0.0 { all.put_first(backing(side, h.to_f32())) }
+    Frame {
+        quads: move all
+        tris: arrange<ui.engine.TriInst, vulkan.TriInst>(tris, MOST_TRIS, triangle) { t => let m = std.simd.u32x4.to_array(t.meta); placed_by(m[0], m[1], have) }
+        images: arrange<ui.engine.ImageInst, vulkan.ImageInst>(images, MOST_IMAGES, image) { i => placed(i.flags, have) }
+        strokes: arrange<ui.engine.StrokeInst, vulkan.StrokeInst>(strokes, MOST_STROKES, stroke) { k => let m = std.simd.u32x4.to_array(k.meta); placed_by(m[0], m[2], have) }
+        glyphs: Sorted { items: [], keys: [] }
+        clips: [vulkan.ClipRect { rect: clips[i].rect, radii: clips[i].radii } for i in 0..have]
+        w, h, scale
+    }
+}
+
+/// Assemble kit primitives with glyphs shaped by the native text host. Each glyph
+/// carries a draw band in 0..255, plus 256 when it belongs to the overlay.
+pub fn kit_frame(w: u32, h: u32, scale: f32, side: f32,
+    quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], images: [ui.engine.ImageInst],
+    strokes: [ui.engine.StrokeInst], clips: [ui.engine.ClipRect], glyphs: [vulkan.GlyphInst], keys: [u32]) -> Option<vulkan.Frame> {
+    if keys.len() != glyphs.len() || glyphs.len() > MOST_GLYPHS { return .None }
+    for k in keys { if k >= 512 { return .None } }
+    let f = layers(w, h, scale, side, quads, tris, images, strokes, clips)
+    f.glyphs = in_order([g for g in glyphs], [k for k in keys])
+    let steps = f.steps()
+    vulkan.Frame.batched(w, h, scale, move f.quads.items, move f.tris.items,
+        move f.strokes.items, move f.glyphs.items, move f.images.items, move f.clips, move steps)
+}
