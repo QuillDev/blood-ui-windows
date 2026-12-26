@@ -394,7 +394,7 @@ pub fn blood_ui_read_pixels(host: u64, mut dst: [u8]) -> u64 {
         let _ = s
         let (w, tall) = h.pixel_size()
         if dst.len() == 0 { return w.to_u64() * 4_294_967_296 + tall.to_u64() }
-        h.pixels(mut dst)
+        h.pixels(w, tall, mut dst)
     } }
 }
 @target(os: "windows")

@@ -573,9 +573,7 @@ fn Gpu.fit(mut g: Gpu, pw: u32, ph: u32) -> bool needs { std.Unsafe, Driver } fa
     true
 }
 
-/// Matches the picture kept in memory to a size in pixels.
-fn Gpu.fit_target(mut g: Gpu, w: u32, h: u32) needs { std.Unsafe, Driver } fails { Trouble } {
-    if g.target.image != 0 && g.target_w == w && g.target_h == h { return }
+fn Gpu.drop_target(mut g: Gpu) needs { std.Unsafe, Driver } {
     if g.target.image != 0 {
         let _ = call(g.f.drop_frame, g.device, g.target_frame, 0)
         g.drop_picture(g.target)
@@ -584,6 +582,15 @@ fn Gpu.fit_target(mut g: Gpu, w: u32, h: u32) needs { std.Unsafe, Driver } fails
         g.target_frame = 0
         g.readback = Block {}
     }
+}
+
+/// A resize retires the last capture even when the next draw goes to the window.
+fn Gpu.fit_target(mut g: Gpu, w: u32, h: u32, shown: bool) needs { std.Unsafe, Driver } fails { Trouble } {
+    if g.target.image != 0 {
+        if g.target_w == w && g.target_h == h { return }
+        g.drop_target()
+    }
+    if shown { return }
     g.target = g.picture(g.format, w, h, 0x11)?
     g.target_frame = g.new_frame(g.target.view, w, h)?
     g.readback = g.block(w.to_u64() * h.to_u64() * 4, 2, 8)?
@@ -601,6 +608,7 @@ fn Gpu.draw(g: Gpu, pipeline: u64, from: u64, to: u64) needs { Driver } {
 fn Gpu.render(mut g: Gpu, f: Frame, background: Background, atlas: [u8], rows: Option<(u64, u64)>, shown: bool, pw: u32, ph: u32) -> bool needs { std.Unsafe, Driver } fails { Trouble } {
     g.rest()?
     g.prepare_pipelines(f)?
+    g.fit_target(pw, ph, shown)?
     let page: u64 = 0
     if shown {
         if !g.fit(pw, ph)? { return false }
@@ -611,7 +619,7 @@ fn Gpu.render(mut g: Gpu, f: Frame, background: Background, atlas: [u8], rows: O
         if got == 1 || got == 2 { return false }
         good(got)?
         page = peek32(at).to_u64()
-    } else { g.fit_target(pw, ph)? }
+    }
     let w = if shown { g.w } else { pw }
     let h = if shown { g.h } else { ph }
     let base = g.lists.at
@@ -705,7 +713,7 @@ fn Gpu.drop_resources(mut g: Gpu) needs { std.Unsafe, Driver } {
     g.z.used = 0
     g.drop_pages()
     for i in 0..g.pictures.len() { let p = g.pictures[i]; if p.image != 0 { g.drop_picture(p) } }
-    if g.target.image != 0 { let _ = call(g.f.drop_frame, g.device, g.target_frame, 0); g.drop_picture(g.target); g.drop_block(g.readback) }
+    g.drop_target()
     g.drop_picture(g.atlas)
     g.drop_block(g.atlas_up)
     g.drop_block(g.lists)

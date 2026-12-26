@@ -70,6 +70,9 @@ struct Shell {
     plain: u64
     recovery: recovery.Policy
     solid: Solid
+    /// The last readable frame. A resize invalidates it even before the next draw.
+    capture_w: u32
+    capture_h: u32
     /// Windows mixes this window with what is behind it, pixel by pixel.
     layered: bool
     canvas: Canvas
@@ -216,6 +219,7 @@ fn Host.client_size(h: Host, w: i32, tall: i32) -> bool needs { std.Unsafe } {
     if w <= 0 || tall <= 0 { return false }
     h.edit { mut s =>
         let k = s.full_scale()
+        if s.capture_w != w.to_u32() || s.capture_h != tall.to_u32() { s.capture_w = 0; s.capture_h = 0 }
         s.w = size_limit(round(w.to_f32() / k).to_u32())
         s.h = size_limit(round(tall.to_f32() / k).to_u32())
     }
