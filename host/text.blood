@@ -17,7 +17,7 @@ struct Metrics { unit: f32 = 2048.0, up: f32 = 0.0, down: f32 = 0.0, gap: f32 = 
 struct Face { family: Vec<u16> = [], weight: u64 = 400, fonts: u64 = 0, face: u64 = 0, metrics: Metrics = Metrics {} }
 /// A letter's shape and where it goes, in pixels.
 @derive(Copy)
-struct Letter { face: u64, id: u64, glyph: u32, em: u64, space: bool, step: f32, x: f32, y: f32
+struct Letter { face: u64, id: u64, glyph: u32, em: u64, space: bool, shade: u8 = 0, step: f32, x: f32, y: f32
     /// Where its four pictures are in `Text.spots`, each a quarter pixel further right. 0 is one not drawn yet.
     spots: [u32; 4] = [0, 0, 0, 0]
 }
@@ -88,7 +88,7 @@ fn Text.open(scale: f32) -> Option<Text> needs { std.Unsafe, Win, Words } {
     let t = Text {
         factory: factory, fonts: peek64(out + 8), analyzer: peek64(out + 16), fallback: peek64(out + 24), words: words, scripts: scripts
         z: move z, scale: scale, faces: Vec.from_fn<Face>(FACES) { _ => Face {} }, spots: [Spot {}], found: std.Map.new(), lines: [], table: Vec.filled(TABLE, 0)
-        atlas: Vec.zeroed_u8(ATLAS * ATLAS), picture: Win.calloc(LETTER * LETTER, 1)
+        atlas: Vec.zeroed_u8(ATLAS * ATLAS), picture: Win.calloc(LETTER * LETTER, 3)
     }
     let kinds: [(u64, str, str, u64); 8] = [
         (0, "Segoe UI", "Arial", 400), (1, "Segoe UI", "Arial", 500), (2, "Segoe UI", "Arial", 600), (3, "Segoe UI", "Arial", 700)
@@ -373,9 +373,33 @@ fn Text.borrow_line(mut t: Text, i: u64) -> Vec<Letter> {
 }
 fn Text.keep(mut t: Text, i: u64, move letters: Vec<Letter>) { t.lines[i].line.letters = move letters }
 
+/// The sixteen shades of ink that have separate pictures in the atlas.
+fn ink_shade(rgba: [u8; 4]) -> u8 {
+    let luma = 0.2126 * rgba[0].to_f32() + 0.7152 * rgba[1].to_f32() + 0.0722 * rgba[2].to_f32()
+    std.f32.round_ties_even(luma * 15.0 / 255.0).to_u8()
+}
+
+/// The Windows text curve: light ink needs more of the edges filled in than dark ink.
+fn ink_exponent(shade: u8) -> f32 {
+    let correction: [(f32, f32); 10] = [
+        (0.0, 0.0), (22.5, 0.0), (48.0, 0.143), (80.0, 0.148), (92.0, 0.177)
+        (112.0, 0.107), (127.5, 0.0), (128.5, 0.0), (144.0, 0.078), (173.5, 0.0)
+    ]
+    let luma = shade.to_f32() * 17.0
+    let e = 1.12 + (0.45 - 1.12) * luma / 255.0
+    for i in 1..correction.len() {
+        let (x, y) = correction[i]
+        if luma <= x {
+            let (a, b) = correction[i - 1]
+            return e + b + (y - b) * (luma - a) / (x - a)
+        }
+    }
+    e
+}
+
 /// A letter's picture, drawn a quarter pixel at a time to the right. Returns its place in `spots`, or 0 when the atlas is full.
 fn Text.spot(mut t: Text, l: Letter, quarter: u64) -> u32 needs { std.Unsafe, Win } {
-    let key = (l.id << 34) | (l.em << 18) | (l.glyph.to_u64() << 2) | quarter
+    let key = (l.id << 38) | (l.shade.to_u64() << 34) | (l.em << 18) | (l.glyph.to_u64() << 2) | quarter
     if t.found.get_cloned(key) is .Some(i) { return i }
     let s = Spot {}
     t.z.used = 0
@@ -385,18 +409,25 @@ fn Text.spot(mut t: Text, l: Letter, quarter: u64) -> u32 needs { std.Unsafe, Wi
     t.z.u32(bits(l.em.to_f32() * 0.25)); t.z.u32(1); t.z.u64(glyph); t.z.u64(none); t.z.u64(none + 8); t.z.u32(0); t.z.u32(0)
     let out = t.z.zeros(8)
     let box = t.z.zeros(16)
-    if com(t.factory, 31, run, 0, 5, 0, 2, 1, bits(quarter.to_f32() * 0.25).to_u64(), 0, out) >= 0 {
+    if com(t.factory, 31, run, 0, 5, 0, 2, 0, bits(quarter.to_f32() * 0.25).to_u64(), 0, out) >= 0 {
         let look = peek64(out)
-        if com(look, 3, 0, box) >= 0 {
+        if com(look, 3, 1, box) >= 0 {
             let r = std.ffi.Ptr.from_raw<Rect>(box).read()
             let w = std.num.max(r.right - r.left, 0).to_u64()
             let h = std.num.max(r.bottom - r.top, 0).to_u64()
-            if w != 0 && h != 0 && w <= LETTER && h <= LETTER && com(look, 4, 0, box, t.picture, w * h) >= 0 {
+            if w != 0 && h != 0 && w <= LETTER && h <= LETTER && com(look, 4, 1, box, t.picture, w * h * 3) >= 0 {
                 if t.x + w + 1 >= ATLAS { t.x = 1; t.y += t.row + 1; t.row = 0 }
                 if t.y + h + 1 >= ATLAS { t.full = true; let_go(look); return 0 }
+                // Collapse each ClearType triplet to one gray byte for both renderers.
+                let pixels = std.ffi.Ptr.from_raw<u8>(t.picture)
+                let exponent = ink_exponent(l.shade)
                 for j in 0..h {
                     let row = (t.y + j) * ATLAS + t.x
-                    let _ = Win.copy_out(mut t.atlas.slice_mut(row, row + w), t.picture + j * w, w)
+                    for i in 0..w {
+                        let at = (j * w + i) * 3
+                        let sum = pixels.read_at(at).to_u32() + pixels.read_at(at + 1).to_u32() + pixels.read_at(at + 2).to_u32()
+                        t.atlas[row + i] = std.f32.round_ties_even(std.f32.pow(sum.to_f32() / 765.0, exponent) * 255.0).to_u8()
+                    }
                 }
                 let k = 1.0 / ATLAS.to_f32()
                 s = Spot {
