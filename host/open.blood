@@ -5,10 +5,9 @@ fn flag(kind: u64, bit: u64) -> bool { kind & bit != 0 }
 
 fn register() needs { std.Unsafe, Win } {
     let _ = Win.follow_dpi(-4)
-    let name = wide(CLASS)
-    let at = Win.calloc(name.len(), 2)
-    let p = std.ffi.MutPtr.from_raw<u16>(at)
-    for i in 0..name.len() { p.write_at(i, name[i]) }
+    let at = keep_units(std.utf16.utf8_to_utf16(CLASS))
+    if at == 0 { return }
+    defer Win.release(at)
     // Fails harmlessly when the class is already there.
     let _ = Win.register_class(WindowClass {
         size: 80, style: 3, message: Win.window_message().raw(), class_extra: 0, window_extra: 0, instance: Win.program(0)
@@ -65,10 +64,12 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
     let thread = Win.thread()
     h.edit { mut s => s.com = com; s.thread = thread }
     let s = h.read()
-    let window = h.create(wide(CLASS), wide(title))
+    let window = h.create(wide(CLASS), wide(if title.is_empty() { "Blood UI" } else { title }))
     if window == 0 {
         h.edit { mut s => s.closing = true }
         h.leave()
+        // No caller received this handle, so no stale handle can refer to it.
+        Win.release(at)
         return 0
     }
     let dpi = Win.dpi_of(window)
