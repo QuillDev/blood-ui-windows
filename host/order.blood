@@ -8,7 +8,7 @@ const DROPPED: u32 = 0xffff_ffff
 struct Sorted<T> { items: Vec<T>, keys: Vec<u32> }
 
 /// Keeps at most `most` things, the base layer's first. `key` gives each one's place, or `DROPPED`.
-fn arrange<T: std.Copy + std.Storable>(from: [T], most: u64, key: T -> u32 from { key }) -> Sorted<T> {
+fn arrange<T: std.Copy + std.Storable, U: std.Copy + std.Storable>(from: [T], most: u64, convert: T -> U from { convert }, key: T -> u32 from { key }) -> Sorted<U> {
     // Nearly every frame arrives in order already.
     let keys: Vec<u32> = Vec.with_capacity(from.len())
     let last: u32 = 0
@@ -19,7 +19,7 @@ fn arrange<T: std.Copy + std.Storable>(from: [T], most: u64, key: T -> u32 from 
         last = k
         keys.push(k)
     }
-    if tidy { return Sorted { items: from.to_vec(), keys: move keys } }
+    if tidy { return Sorted { items: [convert(v) for v in from], keys: move keys } }
     let order: Vec<(u32, u64)> = []
     let base: u64 = 0
     for i in 0..from.len() { if key(from[i]) < OVERLAY { base += 1 } }
@@ -41,7 +41,7 @@ fn arrange<T: std.Copy + std.Storable>(from: [T], most: u64, key: T -> u32 from 
         order.push((k, i))
     }
     if !ordered { order.sort_by { (a: (u32, u64), b: (u32, u64)) -> std.Ordering => a.0.cmp(b.0) } }
-    Sorted { items: [from[o.1].clone() for o in order], keys: [o.0 for o in order] }
+    Sorted { items: [convert(from[o.1]) for o in order], keys: [o.0 for o in order] }
 }
 
 /// Sorts things that already have their places, keeping the order given within each.
@@ -72,22 +72,18 @@ fn run_end(keys: [u32], from: u64) -> u64 {
 }
 
 /// The dark strip behind a sidebar.
-fn backing(w: f32, h: f32) -> ui.engine.QuadInst {
+fn backing(w: f32, h: f32) -> vulkan.QuadInst {
     let none = std.simd.f16x4.splat(0.0)
     let gray = ui.srgb_u8_to_linear(24)
-    ui.engine.QuadInst {
+    vulkan.QuadInst {
         rect: std.simd.f32x4.from_array([0.0, 0.0, w, h]), clip: std.simd.f32x4.splat(0.0), kind: 0, flags: 0, radii: none, border: none
         fill: std.simd.f32x4.from_array([gray, gray, ui.srgb_u8_to_linear(26), 1.0]).to_f16(), second_ink: none, shadow: none
     }
 }
 
-/// Things of one kind to draw in one go. `slot` is the picture they use.
-@derive(Copy)
-struct Step { what: u64, from: u64, to: u64, slot: u64 = 0 }
-
 /// The whole frame in order. Within a band: quads, triangles, pictures, strokes, then text.
-fn Frame.steps(f: Frame) -> Vec<Step> {
-    let out: Vec<Step> = []
+fn Frame.steps(f: Frame) -> Vec<vulkan.Step> {
+    let out: Vec<vulkan.Step> = []
     let q: u64 = 0
     let t: u64 = 0
     let i: u64 = 0
@@ -107,23 +103,23 @@ fn Frame.steps(f: Frame) -> Vec<Step> {
                 let hole = f.quads.items[q].kind == 1
                 let n = q + 1
                 while n < end && (f.quads.items[n].kind == 1) == hole { n += 1 }
-                out.push(Step { what: if hole { HOLE } else { QUAD }, from: q, to: n })
+                out.push(vulkan.Step { what: if hole { vulkan.HOLE } else { vulkan.QUAD }, from: q, to: n })
                 q = n
             }
         }
-        if t < f.tris.keys.len() && f.tris.keys[t] == key { let n = run_end(f.tris.keys, t); out.push(Step { what: TRI, from: t, to: n }); t = n }
+        if t < f.tris.keys.len() && f.tris.keys[t] == key { let n = run_end(f.tris.keys, t); out.push(vulkan.Step { what: vulkan.TRI, from: t, to: n }); t = n }
         if i < f.images.keys.len() && f.images.keys[i] == key {
             let end = run_end(f.images.keys, i)
             while i < end {
                 let id = f.images.items[i].image
                 let n = i + 1
                 while n < end && f.images.items[n].image == id { n += 1 }
-                if picture_slot(id) is .Some(slot) { out.push(Step { what: IMAGE, from: i, to: n, slot: slot }) }
+                if picture_slot(id) is .Some(slot) { out.push(vulkan.Step { what: vulkan.IMAGE, from: i, to: n, slot: slot }) }
                 i = n
             }
         }
-        if s < f.strokes.keys.len() && f.strokes.keys[s] == key { let n = run_end(f.strokes.keys, s); out.push(Step { what: STROKE, from: s, to: n }); s = n }
-        if l < f.glyphs.keys.len() && f.glyphs.keys[l] == key { let n = run_end(f.glyphs.keys, l); out.push(Step { what: GLYPH, from: l, to: n }); l = n }
+        if s < f.strokes.keys.len() && f.strokes.keys[s] == key { let n = run_end(f.strokes.keys, s); out.push(vulkan.Step { what: vulkan.STROKE, from: s, to: n }); s = n }
+        if l < f.glyphs.keys.len() && f.glyphs.keys[l] == key { let n = run_end(f.glyphs.keys, l); out.push(vulkan.Step { what: vulkan.GLYPH, from: l, to: n }); l = n }
     }
     out
 }
@@ -132,4 +128,52 @@ fn picture_slot(id: u32) -> Option<u64> {
     let n = (id & 0x7fff_ffff).to_u64()
     if id & 0x8000_0000 != 0 { if n >= 1 && n <= OUTSIDE { .Some(PICTURES + n - 1) } else { .None } }
     else if n >= 1 && n <= PICTURES { .Some(n - 1) } else { .None }
+}
+
+/// Everything in one frame, in drawing order.
+struct Frame {
+    quads: Sorted<vulkan.QuadInst>
+    tris: Sorted<vulkan.TriInst>
+    images: Sorted<vulkan.ImageInst>
+    strokes: Sorted<vulkan.StrokeInst>
+    glyphs: Sorted<vulkan.GlyphInst>
+    clips: Vec<vulkan.ClipRect>
+    /// The window's size in points, and its pixels per point.
+    w: u32
+    h: u32
+    scale: f32
+}
+
+/// An opaque background can be the render pass's clear colour instead of a second full-window draw.
+fn Frame.background(f: Frame, steps: [vulkan.Step]) -> Option<[f32; 4]> {
+    if steps.len() == 0 || steps[0].what != vulkan.QUAD { return .None }
+    let q = f.quads.items[0]
+    if q.kind != ui.engine.QUAD_RECT || q.flags & ui.engine.QUAD_CLIP_INDEX != 0 { return .None }
+    let rect = four(q.rect)
+    if rect != [0.0, 0.0, f.w.to_f32(), f.h.to_f32()] { return .None }
+    let clip = four(q.clip)
+    if !is_none(clip) && clip != rect { return .None }
+    let fill = half4(q.fill)
+    if fill[3] != 1.0 || !is_none(half4(q.radii)) || half4(q.border)[0] != 0.0 || half4(q.shadow)[0] != 0.0 { return .None }
+    // Clears and fragment writes can round differently between adjacent sRGB bytes.
+    for i in 0..3u64 {
+        if ui.srgb_u8_to_linear(ui.linear_to_srgb_u8(fill[i])).to_f16().to_f32() != fill[i] { return .None }
+    }
+    .Some(fill)
+}
+
+fn quad(q: ui.engine.QuadInst) -> vulkan.QuadInst {
+    vulkan.QuadInst {
+        rect: q.rect, clip: q.clip, kind: q.kind, flags: q.flags, radii: q.radii, border: q.border
+        fill: q.fill, second_ink: q.second_ink, shadow: q.shadow
+    }
+}
+fn triangle(t: ui.engine.TriInst) -> vulkan.TriInst {
+    vulkan.TriInst { a: t.a, b: t.b, c: t.c, ink_a: t.ink_a, ink_b: t.ink_b, ink_c: t.ink_c, meta: t.meta }
+}
+fn stroke(s: ui.engine.StrokeInst) -> vulkan.StrokeInst {
+    vulkan.StrokeInst { ctrl: s.ctrl, end_w: s.end_w, arc: s.arc, ink: s.ink, meta: s.meta }
+}
+fn image(m: ui.engine.ImageInst) -> vulkan.ImageInst {
+    vulkan.ImageInst { rect: m.rect, clip: m.clip, uv: m.uv, tint: m.tint, image: m.image, flags: m.flags }
 }

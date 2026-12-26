@@ -16,17 +16,18 @@ fn Host.plain_box(h: Host) -> u64 needs { std.Unsafe } {
 }
 
 /// Only drawing switches back from the processor, so uploads can't invalidate the last frame's pixels.
-fn Host.take_gpu(h: Host, drawing: bool = false) -> Option<Gpu> needs { std.Unsafe, Win } {
+fn Host.take_gpu(h: Host, drawing: bool = false) -> Option<vulkan.Device> needs { std.Unsafe, Win, vulkan.Driver } {
     let s = h.read()
-    if s.gpu != 0 { return .Some(std.hot.box_take<Gpu>(s.gpu)) }
+    if s.gpu != 0 { return .Some(std.hot.box_take<vulkan.Device>(s.gpu)) }
     if !s.recovery.can_open(now(), drawing) { return .None }
     if asked_for_plain() { h.edit { mut s => s.recovery.disable() }; return .None }
     // Layered windows only present through GDI. A Vulkan surface on the same window can clip newly visible pixels.
-    let g = Gpu.open(if s.layered { 0 } else { s.window }) ?? { h.lost_gpu(); return .None }
+    let target: vulkan.Target = if s.layered || s.window == 0 { .Offscreen } else { .Win32 { instance: Win.program(0), window: s.window } }
+    let g = vulkan.Device.open(target) ?? { h.lost_gpu(); return .None }
     if s.plain != 0 {
         let p = std.hot.box_take<Plain>(s.plain)
         defer std.hot.box_put<Plain>(s.plain, move p)
-        g.restore(p.pictures) ?? { g.close(); h.lost_gpu(); return .None }
+        g.restore(p.pictures) ?? { vulkan.Device.close(move g); h.lost_gpu(); return .None }
         p.surface.reset()
     }
     .Some(g)
@@ -42,17 +43,20 @@ fn asked_for_plain() -> bool needs { Win } {
     bytes > 0 && bytes < 8 && force[0] == 0x31
 }
 /// `lost` means Vulkan refused something. The next try starts over with a new renderer.
-fn Host.put_gpu(h: Host, move g: Gpu, lost: bool) needs { std.Unsafe, Win } {
+fn Host.put_gpu(h: Host, move g: vulkan.Device, lost: bool) needs { std.Unsafe, Win, vulkan.Driver } {
     let old = h.read().gpu
     if lost {
-        g.close()
-        if old != 0 { std.hot.box_put<Gpu>(old, move g); std.hot.box_drop<Gpu>(old) }
+        if old != 0 {
+            std.hot.box_put<vulkan.Device>(old, move g)
+            vulkan.Device.close(std.hot.box_into_inner<vulkan.Device>(old))
+        } else { vulkan.Device.close(move g) }
         h.lost_gpu()
         return
     }
-    if old != 0 { std.hot.box_put<Gpu>(old, move g) }
+    if old != 0 { std.hot.box_put<vulkan.Device>(old, move g) }
     else {
-        let at = std.hot.box_new<Gpu>(move g)
+        let at = std.hot.try_box_new<vulkan.Device>(move g)
+        let at = match at { .Ok(boxed) => boxed, .Err(device) => { vulkan.Device.close(move device); h.lost_gpu(); return } }
         h.edit { mut s => s.gpu = at }
     }
 }
@@ -71,7 +75,7 @@ fn Host.text_box(h: Host) -> u64 needs { std.Unsafe, Win, Words } {
 }
 
 /// Draws a frame with its text and icons. Returns the microseconds it took to hand over.
-fn Host.present(h: Host, move f: Frame, runs: [ui.engine.TextRun], icons: [ui.engine.IconRun], bytes: [u8], shown: bool) -> u64 needs { std.Unsafe, Win, Words } {
+fn Host.present(h: Host, move f: Frame, runs: [ui.engine.TextRun], icons: [ui.engine.IconRun], bytes: [u8], shown: bool) -> u64 needs { std.Unsafe, Win, vulkan.Driver, Words } {
     let from = now()
     let light = h.read().light
     let have = f.clips.len()
@@ -84,17 +88,21 @@ fn Host.present(h: Host, move f: Frame, runs: [ui.engine.TextRun], icons: [ui.en
     for i in runs { if text_run(i, bytes, f.clips, have) is .Some(r) { t.place(mut p, r, bytes[i.byte_off.to_u64()..i.byte_off.to_u64() + i.byte_len.to_u64()]) } }
     f.glyphs = in_order(move p.glyphs, move p.keys)
     f.clips = move p.clips
-    let drew = h.draw(mut f, mut t, shown)
+    let drew = h.draw(move f, mut t, shown)
     std.hot.box_restore<Text>(move lease, move t)
     if drew { (now() - from) / 1000 } else { 0 }
 }
 
-fn Host.draw(h: Host, mut f: Frame, mut t: Text, shown: bool) -> bool needs { std.Unsafe, Win } {
+fn Host.draw(h: Host, move f: Frame, mut t: Text, shown: bool) -> bool needs { std.Unsafe, Win, vulkan.Driver } {
     let s = h.read()
     if shown && Win.minimized(s.window) != 0 { return false }
     let (w, tall) = h.pixel_size()
+    let steps = f.steps()
+    let background = f.background(steps)
+    let .Some(frame) = vulkan.Frame.batched(f.w, f.h, f.scale, move f.quads.items, move f.tris.items,
+        move f.strokes.items, move f.glyphs.items, move f.images.items, move f.clips, move steps) else { return false }
     if h.take_gpu(true) is .Some(g) {
-        let result = try h.draw_gpu(mut g, mut f, mut t, shown, w, tall)
+        let result = try h.draw_gpu(mut g, frame, background, mut t, shown, w, tall)
         h.put_gpu(move g, result.is_err())
         if result is .Ok(drew) {
             if drew && s.recovery.recovering() { h.edit { mut s => s.recovery.presented() } }
@@ -104,30 +112,33 @@ fn Host.draw(h: Host, mut f: Frame, mut t: Text, shown: bool) -> bool needs { st
     let at = h.plain_box()
     let p = std.hot.box_take<Plain>(at)
     defer std.hot.box_put<Plain>(at, move p)
-    f.see = shown && s.solid != .Yes
-    p.render(f, t.atlas, w, tall) && (!shown || h.show(0, w, tall, p.surface.pixels()))
+    let behind: u32 = if shown && s.solid != .Yes { 0 } else { 0xff16_1618 }
+    frame.draw_with(mut p.surface, w, tall, p.pictures, t.atlas, behind) && (!shown || h.show(0, w, tall, p.surface.pixels()))
 }
 
-fn Host.draw_gpu(h: Host, mut g: Gpu, mut f: Frame, mut t: Text, shown: bool, w: u32, tall: u32) -> bool needs { std.Unsafe, Win } fails { Trouble } {
+fn Host.draw_gpu(h: Host, mut g: vulkan.Device, f: vulkan.Frame, background: Option<[f32; 4]>, mut t: Text, shown: bool, w: u32, tall: u32) -> bool needs { std.Unsafe, Win, vulkan.Driver } fails { vulkan.Trouble } {
     let s = h.read()
     // A new renderer has none of the atlas yet.
-    if g.sent == 0 { t.from = 0; t.to = ATLAS }
+    if g.fresh() { t.from = 0; t.to = ATLAS }
     let rows = if t.from < t.to { Option<(u64, u64)>.Some((t.from, t.to)) } else { Option<(u64, u64)>.None }
     // The first frame goes to memory, to see whether anything behind the window shows. After that the window keeps to one way.
-    f.see = shown && s.solid != .Yes
-    if !g.render(f, t.atlas, rows, shown && !f.see, w, tall)? { return false }
+    let see = shown && s.solid != .Yes
+    let back = ui.srgb_u8_to_linear(22)
+    let clear: [f32; 4] = if background is .Some(c) { c } else if see { [0.0; 4] } else { [back, back, ui.srgb_u8_to_linear(24), 1.0] }
+    let base = vulkan.Background { color: clear, replaces_first: background.is_some() }
+    if !g.render(f, t.atlas, rows, shown && !see, w, tall, base)? { return false }
     t.from = ATLAS
     t.to = 0
-    if f.see {
-        g.rest()?
+    if see {
+        let pixels = g.readback()?
         if s.solid is .Unknown {
-            if opaque(g.readback.at, w.to_u64() * tall.to_u64()) {
+            if opaque(pixels, w.to_u64() * tall.to_u64()) {
                 h.edit { mut s => s.solid = .Yes }
-                f.see = false
-                if !g.render(f, t.atlas, .None, true, w, tall)? { return false }
+                see = false
+                if !g.render(f, t.atlas, .None, true, w, tall, base)? { return false }
             } else { h.edit { mut s => s.solid = .No } }
         }
-        if f.see { return h.show(g.readback.at, w, tall, []) }
+        if see { return h.show(pixels, w, tall, []) }
     }
     // Once the swapchain takes over, WM_PAINT mustn't replay the last software frame.
     if shown && s.canvas.at != 0 {
@@ -145,7 +156,7 @@ fn Host.pixel_size(h: Host) -> (u32, u32) needs { std.Unsafe, Win } {
     if s.window != 0 && Win.client_rect(s.window, mut r) != 0 && r.right > 0 && r.bottom > 0 { return (r.right.to_u32(), r.bottom.to_u32()) }
     (size_limit(round(s.w.to_f32() * k).to_u32()), size_limit(round(s.h.to_f32() * k).to_u32()))
 }
-fn Host.pixels(h: Host, mut out: [u8]) -> u64 needs { std.Unsafe, Win } {
+fn Host.pixels(h: Host, mut out: [u8]) -> u64 needs { std.Unsafe, Win, vulkan.Driver } {
     let s = h.read()
     if s.gpu == 0 && s.plain != 0 {
         let p = std.hot.box_take<Plain>(s.plain)
@@ -162,7 +173,7 @@ fn Host.pixels(h: Host, mut out: [u8]) -> u64 needs { std.Unsafe, Win } {
     n
 }
 
-fn Host.save(h: Host, path: str) -> bool needs { std.Unsafe, Win } {
+fn Host.save(h: Host, path: str) -> bool needs { std.Unsafe, Win, vulkan.Driver } {
     let (w, tall) = h.pixel_size()
     let pixels: Vec<u8> = Vec.zeroed_u8(w.to_u64() * tall.to_u64() * 4)
     if h.pixels(mut pixels) != pixels.len() { return false }
@@ -181,7 +192,7 @@ fn Host.save(h: Host, path: str) -> bool needs { std.Unsafe, Win } {
 }
 
 /// Stores a picture under `slot`, counting from 0, and returns whether it worked.
-fn Host.upload(h: Host, slot: u64, pixels: [u8], w: u64, tall: u64, rows: u64, format: u32) -> bool needs { std.Unsafe, Win } {
+fn Host.upload(h: Host, slot: u64, pixels: [u8], w: u64, tall: u64, rows: u64, format: u32) -> bool needs { std.Unsafe, Win, vulkan.Driver } {
     if w == 0 || tall == 0 || w > BIGGEST.to_u64() || tall > BIGGEST.to_u64() || rows < w * 4 || pixels.len() < rows * (tall - 1) + w * 4 { return false }
     if h.take_gpu() is .Some(g) {
         let result = try g.upload(slot, pixels, w.to_u32(), tall.to_u32(), rows, format)
@@ -203,7 +214,7 @@ fn Host.free_picture(h: Host) -> u64 needs { std.Unsafe } {
     for i in 0..PICTURES { if p.pictures[i].w == 0 { return i + 1 } }
     0
 }
-fn Host.forget(h: Host, slot: u64) -> bool needs { std.Unsafe, Win } {
+fn Host.forget(h: Host, slot: u64) -> bool needs { std.Unsafe, Win, vulkan.Driver } {
     let s = h.read()
     if s.gpu != 0 {
         let .Some(g) = h.take_gpu() else { return false }

@@ -4,10 +4,10 @@ namespace host
 /// How to place one piece of text. An icon is a piece of text too.
 struct Run {
     slot: u64, size: f32, rect: [f32; 4], shift: [f32; 2], loose: f32, fade: f32, rgba: [u8; 4]
-    align: u8, clip: Option<ui.engine.ClipRect>, key: u32
+    align: u8, clip: Option<vulkan.ClipRect>, key: u32
 }
 /// Letters ready to draw, with the layer and band of each, and the frame's clips.
-struct Sheet { glyphs: Vec<ui.engine.GlyphInst>, keys: Vec<u32>, clips: Vec<ui.engine.ClipRect> }
+struct Sheet { glyphs: Vec<vulkan.GlyphInst>, keys: Vec<u32>, clips: Vec<vulkan.ClipRect> }
 /// What every letter of a run shares.
 @derive(Copy)
 struct Pen { shade: u8, color: simd<f16, 4>, clip: u32, key: u32, dx: f32, dy: f32, loose: f32 }
@@ -21,12 +21,12 @@ fn finite(v: [f32]) -> bool {
 fn is_none(v: [f32; 4]) -> bool { v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0 && v[3] == 0.0 }
 
 /// The clip a run or icon names, either by number or written out. `.None` hides it.
-fn named_clip(clip: simd<f32, 4>, by_number: bool, banded: bool, clips: [ui.engine.ClipRect], have: u64) -> Option<(Option<ui.engine.ClipRect>, u32)> {
+fn named_clip(clip: simd<f32, 4>, by_number: bool, banded: bool, clips: [vulkan.ClipRect], have: u64) -> Option<(Option<vulkan.ClipRect>, u32)> {
     let c = four(clip)
     if !by_number {
         if is_none(c) { return .Some((.None, 0)) }
         if !finite(c) { return .None }
-        return .Some((.Some(ui.engine.ClipRect { rect: clip, radii: std.simd.f32x4.splat(0.0) }), 0))
+        return .Some((.Some(vulkan.ClipRect { rect: clip, radii: std.simd.f32x4.splat(0.0) }), 0))
     }
     let band = if banded { c[1].to_bits() & 255 } else { 0 }
     let n = c[0].to_bits()
@@ -37,7 +37,7 @@ fn named_clip(clip: simd<f32, 4>, by_number: bool, banded: bool, clips: [ui.engi
     .Some((if is_none(four(r.rect)) { .None } else { .Some(r) }, band))
 }
 
-fn text_run(r: ui.engine.TextRun, bytes: [u8], clips: [ui.engine.ClipRect], have: u64) -> Option<Run> {
+fn text_run(r: ui.engine.TextRun, bytes: [u8], clips: [vulkan.ClipRect], have: u64) -> Option<Run> {
     let from = r.byte_off.to_u64()
     let end = from + r.byte_len.to_u64()
     if r.size_milli == 0 || r.byte_len == 0 || end > bytes.len() || r.rgba[3] == 0 { return .None }
@@ -52,7 +52,7 @@ fn text_run(r: ui.engine.TextRun, bytes: [u8], clips: [ui.engine.ClipRect], have
 }
 
 /// An icon as a run of one centred character.
-fn Text.icon_run(mut t: Text, r: ui.engine.IconRun, bytes: [u8], clips: [ui.engine.ClipRect], have: u64, light: bool) -> Option<(Run, Vec<u8>)> needs { std.Unsafe, Win } {
+fn Text.icon_run(mut t: Text, r: ui.engine.IconRun, bytes: [u8], clips: [vulkan.ClipRect], have: u64, light: bool) -> Option<(Run, Vec<u8>)> needs { std.Unsafe, Win } {
     let kind = r.kind & 3
     let from = r.byte_off.to_u64()
     let end = from + r.byte_len.to_u64()
@@ -101,7 +101,7 @@ fn Text.letter(mut t: Text, mut p: Sheet, pen: Pen, mut l: Letter, x: f32, base:
     if pen.dx != 0.0 || pen.dy != 0.0 || pen.loose != 0.0 {
         at = [at[0] + pen.dx + pen.loose * (x - snapped), at[1] + pen.dy + pen.loose * (base - l.y - y)]
     }
-    p.glyphs.push(ui.engine.GlyphInst { pos: std.simd.f32x2.from_array(at), color: pen.color, size: s.size, uv_pos: s.uv, uv_size: s.uv_size, clip_ix: pen.clip })
+    p.glyphs.push(vulkan.GlyphInst { pos: std.simd.f32x2.from_array(at), color: pen.color, size: s.size, uv_pos: s.uv, uv_size: s.uv_size, clip_ix: pen.clip })
     p.keys.push(pen.key)
 }
 
@@ -140,7 +140,7 @@ fn Text.place(mut t: Text, mut p: Sheet, r: Run, text: [u8]) needs { std.Unsafe,
     let slot = if r.slot == ICONS && r.align == 5 { ICONS } else { t.slot(r.slot) }
     if !finite(r.rect) || r.rect[2] <= 1.0 || r.rect[3] <= 1.0 || t.faces[slot].face == 0 || p.clips.len() >= MOST_CLIPS { return }
     let area = ui.Rect { x: r.rect[0] + r.shift[0], y: r.rect[1] + r.shift[1], w: r.rect[2], h: r.rect[3] }
-    let cut = ui.engine.ClipRect { rect: std.simd.f32x4.from_array([area.x, area.y, area.w, area.h]), radii: std.simd.f32x4.splat(0.0) }
+    let cut = vulkan.ClipRect { rect: std.simd.f32x4.from_array([area.x, area.y, area.w, area.h]), radii: std.simd.f32x4.splat(0.0) }
     let clip = p.clips.len().to_u32()
     if r.clip is .Some(c) {
         let v = four(c.rect)
@@ -152,7 +152,7 @@ fn Text.place(mut t: Text, mut p: Sheet, r: Run, text: [u8]) needs { std.Unsafe,
         }
         let (rect, radii) = ui.engine.clip_rounded_to(ui.Rect { x: v[0], y: v[1], w: v[2], h: v[3] }, four(c.radii), area, [0.0, 0.0, 0.0, 0.0])
         if rect.w <= 0.5 || rect.h <= 0.5 { return }
-        cut = ui.engine.ClipRect { rect: std.simd.f32x4.from_array([rect.x, rect.y, rect.w, rect.h]), radii: std.simd.f32x4.from_array(radii) }
+        cut = vulkan.ClipRect { rect: std.simd.f32x4.from_array([rect.x, rect.y, rect.w, rect.h]), radii: std.simd.f32x4.from_array(radii) }
     }
     p.clips.push(cut)
     let on: u32 = if r.align & 16 != 0 { 1 } else if r.align & 32 != 0 { 2 } else { 0 }

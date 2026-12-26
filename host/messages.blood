@@ -179,7 +179,7 @@ fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> need
 @target(os: "windows")
 @c_fn("blood_ui_window_message")
 pub fn window_message(window: u64, m: u32, a: u64, b: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win } {
+    provide { std.Unsafe } { provide { Win, vulkan.Driver } {
         // The first message carries the shell, before anything can ask for it.
         if m == 0x81 { let _ = Win.set_long(window, -21, std.ffi.Ptr.from_raw<u64>(b).read()) }
         if shell_of(window) is .Some(found) {

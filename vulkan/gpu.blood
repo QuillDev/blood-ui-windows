@@ -1,0 +1,714 @@
+/// Draws frames with Vulkan, to a window or to a picture kept in memory.
+namespace vulkan
+
+@derive(Copy)
+pub enum Trouble { Vulkan }
+
+pub const BGRA: u32 = 50
+pub const RGBA: u32 = 43
+const GRAY: u32 = 9
+pub const ATLAS: u64 = 2048
+
+pub const MOST_QUADS: u64 = 4096
+pub const MOST_TRIS: u64 = 4096
+pub const MOST_GLYPHS: u64 = 32_768
+pub const MOST_CLIPS: u64 = 16_384
+pub const MOST_STROKES: u64 = 4096
+pub const MOST_IMAGES: u64 = 1024
+/// Pictures the app uploads, then slots for outside ones.
+pub const PICTURES: u64 = 256
+pub const OUTSIDE: u64 = 64
+
+/// Where each list sits in the shared buffer. Every start is a multiple of 256.
+const AT_QUADS: u64 = 256
+const AT_GLYPHS: u64 = 327_936
+const AT_CLIPS: u64 = 1_376_512
+const AT_STROKES: u64 = 1_900_800
+const AT_IMAGES: u64 = 2_162_944
+const AT_TRIS: u64 = 2_228_480
+const LISTS: u64 = 2_490_624
+
+@derive(Copy)
+struct Calls {
+    wait: u64, reset: u64, status: u64, submit: u64, idle: u64
+    buffer: u64, buffer_needs: u64, bind_buffer: u64, map: u64, allocate: u64, drop_buffer: u64, drop_memory: u64
+    image: u64, image_needs: u64, bind_image: u64, view: u64, drop_image: u64, drop_view: u64
+    sets: u64, drop_sets: u64, write_sets: u64, frame: u64, drop_frame: u64, semaphore: u64, drop_semaphore: u64
+    begin: u64, end: u64, barrier: u64, copy_in: u64, copy_out: u64
+    begin_pass: u64, end_pass: u64, use_pipeline: u64, use_sets: u64, view_port: u64, crop: u64, draw: u64
+    surface_info: u64, chain: u64, drop_chain: u64, chain_images: u64, next_image: u64, present: u64
+    drop_device: u64, drop_surface: u64, drop_instance: u64
+}
+@derive(Copy)
+struct Block { buffer: u64 = 0, memory: u64 = 0, at: u64 = 0, size: u64 = 0 }
+@derive(Copy)
+struct Picture { image: u64 = 0, memory: u64 = 0, view: u64 = 0, set: u64 = 0 }
+/// One of the window's images, ready to draw on.
+@derive(Copy)
+struct Page { view: u64, frame: u64, ready: u64 }
+
+struct Gpu {
+    z: Zone
+    f: Calls
+    library: u64
+    find: u64
+    instance: u64
+    device: u64
+    card: u64
+    queue: u64
+    memory: Vec<u32>
+    surface: u64
+    format: u32
+    android: bool
+    command_pool: u64
+    commands: u64
+    fence: u64
+    busy: bool = false
+    /// How many frames have been sent.
+    sent: u64 = 0
+    /// Draw passes that end ready to show, and ready to copy.
+    passes: [u64; 2] = [0, 0]
+    layouts: [u64; 2] = [0, 0]
+    layout: u64 = 0
+    pool: u64 = 0
+    pipelines: Vec<u64> = []
+    set: u64 = 0
+    lists: Block = Block {}
+    atlas: Picture = Picture {}
+    atlas_up: Block = Block {}
+    samplers: [u64; 2] = [0, 0]
+    pictures: Vec<Picture> = []
+    chain: u64 = 0
+    pages: Vec<Page> = []
+    arrived: u64 = 0
+    stale: bool = true
+    w: u32 = 0
+    h: u32 = 0
+    target: Picture = Picture {}
+    target_frame: u64 = 0
+    target_w: u32 = 0
+    target_h: u32 = 0
+    readback: Block = Block {}
+}
+
+fn good(code: i32) fails { Trouble } { if code < 0 { fail .Vulkan } }
+fn need(v: u64) -> u64 fails { Trouble } { if v == 0 { fail .Vulkan } else { v } }
+
+fn Gpu.open(target: Target) -> Gpu needs { std.Unsafe, Driver } fails { Trouble } {
+    let android = target is .Android { .. }
+    let library = need(load(android))?
+    errdefer unload(library)
+    let find = need(resolve(library))?
+    let z = Zone.new(65_536)
+    let _ = need(z.base)?
+    let base = z.base
+    errdefer Driver.release(base)
+    let app = z.start(0)
+    z.u64(0); z.u32(0); z.u64(0); z.u32(0); z.u32(0x40_1000)
+    let extension = target.extension()
+    let names = z.list([c"VK_KHR_surface".as_ptr(), extension])
+    let info = z.start(1)
+    z.u32(0); z.u64(app); z.u32(0); z.u64(0); z.u32(if extension == 0 { 0 } else { 2 }); z.u64(names)
+    let out = z.zeros(8)
+    good(call(need(Driver.find(find, 0, c"vkCreateInstance"))?, info, 0, out))?
+    let instance = peek64(out)
+    errdefer { let _ = call(Driver.find(find, instance, c"vkDestroyInstance"), instance, 0) }
+    let surface = target.create(mut z, find, instance, out)?
+    errdefer { if surface != 0 { let _ = call(Driver.find(find, instance, c"vkDestroySurfaceKHR"), instance, surface, 0) } }
+    let count = z.many([16])
+    let cards = z.zeros(128)
+    good(call(Driver.find(find, instance, c"vkEnumeratePhysicalDevices"), instance, count, cards))?
+    let about = z.zeros(1024)
+    let best: Option<(u32, u64, u32, u32)> = .None
+    for i in 0..peek32(count).to_u64() {
+        let card = peek64(cards + i * 8)
+        let _ = call(Driver.find(find, instance, c"vkGetPhysicalDeviceProperties"), card, about)
+        // The card built into the processor first, to leave the big one asleep.
+        let score: u32 = match peek32(about + 16) { 1 => 3, 2 => 2, _ => 1 }
+        let used = z.used
+        let format = if surface == 0 { BGRA } else {
+            let formats = need(Driver.find(find, instance, c"vkGetPhysicalDeviceSurfaceFormatsKHR"))?
+            let count = z.many([64])
+            let list = z.zeros(64 * 8)
+            good(call(formats, card, surface, count, list))?
+            let offered = [peek64(list + j * 8) for j in 0..peek32(count).to_u64()]
+            let .Some(fmt) = surface_format(offered) else { z.used = used; continue }
+            fmt
+        }
+        let families = z.many([16])
+        let list = z.zeros(16 * 24)
+        let _ = call(Driver.find(find, instance, c"vkGetPhysicalDeviceQueueFamilyProperties"), card, families, list)
+        for k in 0..peek32(families) {
+            let shows = z.many([1])
+            if surface != 0 { good(call(need(Driver.find(find, instance, c"vkGetPhysicalDeviceSurfaceSupportKHR"))?, card, k.to_u64(), surface, shows))? }
+            let beats = if best is .Some(b) { score > b.0 } else { true }
+            if peek32(list + k.to_u64() * 24) & 1 != 0 && peek32(shows) != 0 && beats { best = .Some((score, card, k, format)) }
+        }
+        z.used = used
+    }
+    let .Some((_, card, family, format)) = best else { fail .Vulkan }
+    let types = z.zeros(520)
+    let _ = call(Driver.find(find, instance, c"vkGetPhysicalDeviceMemoryProperties"), card, types)
+    let memory: Vec<u32> = [peek32(types + 4 + i * 8) for i in 0..peek32(types).to_u64()]
+
+    let weight = z.many([bits(1.0)])
+    let line = z.start(2)
+    z.u32(0); z.u32(family); z.u32(1); z.u64(weight)
+    let names = z.list([c"VK_KHR_swapchain".as_ptr()])
+    let info = z.start(3)
+    z.u32(0); z.u32(1); z.u64(line); z.u32(0); z.u64(0); z.u32(if extension == 0 { 0 } else { 1 }); z.u64(names); z.u64(0)
+    good(call(need(Driver.find(find, instance, c"vkCreateDevice"))?, card, info, 0, out))?
+    let device = peek64(out)
+    errdefer { let _ = call(Driver.find(find, instance, c"vkDestroyDevice"), device, 0) }
+    let _ = call(Driver.find(find, instance, c"vkGetDeviceQueue"), device, family.to_u64(), 0, out)
+    let queue = peek64(out)
+    let info = z.start(39)
+    z.u32(2); z.u32(family)
+    good(call(Driver.find(find, instance, c"vkCreateCommandPool"), device, info, 0, out))?
+    let pool = peek64(out)
+    errdefer { let _ = call(Driver.find(find, instance, c"vkDestroyCommandPool"), device, pool, 0) }
+    let info = z.start(40)
+    z.u64(pool); z.u32(0); z.u32(1)
+    good(call(Driver.find(find, instance, c"vkAllocateCommandBuffers"), device, info, out))?
+    let commands = peek64(out)
+    let info = z.start(8)
+    z.u32(0)
+    good(call(Driver.find(find, instance, c"vkCreateFence"), device, info, 0, out))?
+    let fence = peek64(out)
+    errdefer { let _ = call(Driver.find(find, instance, c"vkDestroyFence"), device, fence, 0) }
+
+    let g = Gpu {
+        format: format, android: android, library: library, find: find, command_pool: pool,
+        z: move z, instance: instance, device: device, card: card, queue: queue, memory: move memory, surface: surface, commands: commands, fence: fence,
+        f: Calls {
+            wait: need(Driver.find(find, instance, c"vkWaitForFences"))?, reset: need(Driver.find(find, instance, c"vkResetFences"))?
+            status: need(Driver.find(find, instance, c"vkGetFenceStatus"))?, submit: need(Driver.find(find, instance, c"vkQueueSubmit"))?
+            idle: need(Driver.find(find, instance, c"vkDeviceWaitIdle"))?
+            buffer: need(Driver.find(find, instance, c"vkCreateBuffer"))?, buffer_needs: need(Driver.find(find, instance, c"vkGetBufferMemoryRequirements"))?
+            bind_buffer: need(Driver.find(find, instance, c"vkBindBufferMemory"))?, map: need(Driver.find(find, instance, c"vkMapMemory"))?
+            allocate: need(Driver.find(find, instance, c"vkAllocateMemory"))?, drop_buffer: need(Driver.find(find, instance, c"vkDestroyBuffer"))?
+            drop_memory: need(Driver.find(find, instance, c"vkFreeMemory"))?
+            image: need(Driver.find(find, instance, c"vkCreateImage"))?, image_needs: need(Driver.find(find, instance, c"vkGetImageMemoryRequirements"))?
+            bind_image: need(Driver.find(find, instance, c"vkBindImageMemory"))?, view: need(Driver.find(find, instance, c"vkCreateImageView"))?
+            drop_image: need(Driver.find(find, instance, c"vkDestroyImage"))?, drop_view: need(Driver.find(find, instance, c"vkDestroyImageView"))?
+            sets: need(Driver.find(find, instance, c"vkAllocateDescriptorSets"))?, drop_sets: need(Driver.find(find, instance, c"vkFreeDescriptorSets"))?
+            write_sets: need(Driver.find(find, instance, c"vkUpdateDescriptorSets"))?
+            frame: need(Driver.find(find, instance, c"vkCreateFramebuffer"))?, drop_frame: need(Driver.find(find, instance, c"vkDestroyFramebuffer"))?
+            semaphore: need(Driver.find(find, instance, c"vkCreateSemaphore"))?, drop_semaphore: need(Driver.find(find, instance, c"vkDestroySemaphore"))?
+            begin: need(Driver.find(find, instance, c"vkBeginCommandBuffer"))?, end: need(Driver.find(find, instance, c"vkEndCommandBuffer"))?
+            barrier: need(Driver.find(find, instance, c"vkCmdPipelineBarrier"))?
+            copy_in: need(Driver.find(find, instance, c"vkCmdCopyBufferToImage"))?, copy_out: need(Driver.find(find, instance, c"vkCmdCopyImageToBuffer"))?
+            begin_pass: need(Driver.find(find, instance, c"vkCmdBeginRenderPass"))?, end_pass: need(Driver.find(find, instance, c"vkCmdEndRenderPass"))?
+            use_pipeline: need(Driver.find(find, instance, c"vkCmdBindPipeline"))?, use_sets: need(Driver.find(find, instance, c"vkCmdBindDescriptorSets"))?
+            view_port: need(Driver.find(find, instance, c"vkCmdSetViewport"))?, crop: need(Driver.find(find, instance, c"vkCmdSetScissor"))?
+            draw: need(Driver.find(find, instance, c"vkCmdDraw"))?
+            surface_info: Driver.find(find, instance, c"vkGetPhysicalDeviceSurfaceCapabilitiesKHR")
+            chain: Driver.find(find, instance, c"vkCreateSwapchainKHR"), drop_chain: Driver.find(find, instance, c"vkDestroySwapchainKHR")
+            chain_images: Driver.find(find, instance, c"vkGetSwapchainImagesKHR"), next_image: Driver.find(find, instance, c"vkAcquireNextImageKHR")
+            present: Driver.find(find, instance, c"vkQueuePresentKHR")
+            drop_device: need(Driver.find(find, instance, c"vkDestroyDevice"))?
+            drop_surface: Driver.find(find, instance, c"vkDestroySurfaceKHR"), drop_instance: need(Driver.find(find, instance, c"vkDestroyInstance"))?
+        },
+    }
+    errdefer g.drop_resources()
+    if surface != 0 && (g.f.chain == 0 || g.f.drop_chain == 0 || g.f.chain_images == 0 || g.f.next_image == 0 || g.f.present == 0) { fail .Vulkan }
+    g.make_passes(Driver.find(find, instance, c"vkCreateRenderPass"))?
+    g.make_layouts(Driver.find(find, instance, c"vkCreateDescriptorSetLayout"), Driver.find(find, instance, c"vkCreatePipelineLayout"), Driver.find(find, instance, c"vkCreateDescriptorPool"))?
+    g.make_pipelines(Driver.find(find, instance, c"vkCreateShaderModule"), Driver.find(find, instance, c"vkCreateGraphicsPipelines"))?
+    g.make_shared(Driver.find(find, instance, c"vkCreateSampler"))?
+    g
+}
+
+/// Runs one of Vulkan's `vkCreate` functions and returns what it made.
+fn Gpu.make(mut g: Gpu, f: u64, info: u64) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
+    let out = g.z.zeros(8)
+    good(call(need(f)?, g.device, info, 0, out))?
+    peek64(out)
+}
+
+/// Waits for the last frame, then frees the struct memory.
+fn Gpu.rest(mut g: Gpu) needs { std.Unsafe, Driver } fails { Trouble } {
+    g.z.used = 0
+    if g.busy {
+        let one = g.z.list([g.fence])
+        let done = call(g.f.wait, g.device, 1, one, 1, 5_000_000_000)
+        if done != 0 { fail .Vulkan }
+        good(call(g.f.reset, g.device, 1, one))?
+        g.busy = false
+        g.z.used = 0
+    }
+}
+fn Gpu.record(mut g: Gpu) needs { std.Unsafe, Driver } fails { Trouble } {
+    let info = g.z.start(42)
+    g.z.u32(1); g.z.u64(0)
+    good(call(g.f.begin, g.commands, info))?
+}
+/// Sends the recorded work, after `after` arrives and announcing `then` when done.
+fn Gpu.send(mut g: Gpu, after: u64, then: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+    good(call(g.f.end, g.commands))?
+    let one = g.z.list([g.commands])
+    let first = g.z.list([after])
+    let last = g.z.list([then])
+    let stage = g.z.many([0x400])
+    let info = g.z.start(4)
+    g.z.u32(if after == 0 { 0 } else { 1 }); g.z.u64(first); g.z.u64(stage)
+    g.z.u32(1); g.z.u64(one)
+    g.z.u32(if then == 0 { 0 } else { 1 }); g.z.u64(last)
+    good(call(g.f.submit, g.queue, 1, info, g.fence))?
+    g.busy = true
+}
+
+/// Reserves card memory of a kind the resource allows, with all of `must` and, if there is some, `nice` too.
+fn Gpu.reserve(mut g: Gpu, wants: u64, must: u32, nice: u32) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
+    let allowed = peek32(wants + 16)
+    let pick: Option<u32> = .None
+    for want in [must | nice, must] {
+        for i in 0..g.memory.len() { if pick is .None && (allowed >> i.to_u32()) & 1 != 0 && g.memory[i] & want == want { pick = .Some(i.to_u32()) } }
+    }
+    let .Some(kind) = pick else { fail .Vulkan }
+    let info = g.z.start(5)
+    g.z.u64(peek64(wants)); g.z.u32(kind)
+    g.make(g.f.allocate, info)?
+}
+/// A buffer the processor can reach at `at`.
+fn Gpu.block(mut g: Gpu, size: u64, usage: u32, nice: u32) -> Block needs { std.Unsafe, Driver } fails { Trouble } {
+    let info = g.z.start(12)
+    g.z.u32(0); g.z.u64(size); g.z.u32(usage); g.z.u32(0); g.z.u32(0); g.z.u64(0)
+    let buffer = g.make(g.f.buffer, info)?
+    let wants = g.z.zeros(24)
+    let _ = call(g.f.buffer_needs, g.device, buffer, wants)
+    let memory: u64 = 0
+    errdefer g.drop_block(Block { buffer: buffer, memory: memory })
+    memory = g.reserve(wants, 6, nice)?
+    good(call(g.f.bind_buffer, g.device, buffer, memory, 0))?
+    let out = g.z.zeros(8)
+    good(call(g.f.map, g.device, memory, 0, 0xffff_ffff_ffff_ffff, 0, out))?
+    Block { buffer: buffer, memory: memory, at: peek64(out), size: size }
+}
+fn Gpu.drop_block(g: Gpu, b: Block) needs { Driver } {
+    let _ = call(g.f.drop_buffer, g.device, b.buffer, 0)
+    let _ = call(g.f.drop_memory, g.device, b.memory, 0)
+}
+fn Gpu.view(mut g: Gpu, image: u64, format: u32) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
+    let info = g.z.start(15)
+    g.z.u32(0); g.z.u64(image)
+    for v in [1u32, format, 0, 0, 0, 0, 1, 0, 1, 0, 1] { g.z.u32(v) }
+    g.make(g.f.view, info)?
+}
+fn Gpu.picture(mut g: Gpu, format: u32, w: u32, h: u32, usage: u32) -> Picture needs { std.Unsafe, Driver } fails { Trouble } {
+    let info = g.z.start(14)
+    for v in [0u32, 1, format, w, h, 1, 1, 1, 1, 0, usage, 0, 0] { g.z.u32(v) }
+    g.z.u64(0); g.z.u32(0)
+    let image = g.make(g.f.image, info)?
+    let wants = g.z.zeros(24)
+    let _ = call(g.f.image_needs, g.device, image, wants)
+    let memory: u64 = 0
+    errdefer g.drop_picture(Picture { image: image, memory: memory })
+    memory = g.reserve(wants, 1, 0)?
+    good(call(g.f.bind_image, g.device, image, memory, 0))?
+    Picture { image: image, memory: memory, view: g.view(image, format)?, set: 0 }
+}
+fn Gpu.drop_picture(mut g: Gpu, p: Picture) needs { std.Unsafe, Driver } {
+    if p.set != 0 { let _ = call(g.f.drop_sets, g.device, g.pool, 1, g.z.list([p.set])) }
+    let _ = call(g.f.drop_view, g.device, p.view, 0)
+    let _ = call(g.f.drop_image, g.device, p.image, 0)
+    let _ = call(g.f.drop_memory, g.device, p.memory, 0)
+}
+
+/// Clears, draws, and leaves the picture ready to show or to copy.
+fn Gpu.make_passes(mut g: Gpu, make: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+    let ends: [u32; 2] = [if g.surface == 0 { 6 } else { 1_000_001_002 }, 6]
+    for i in 0..2u64 {
+        let part = g.z.many([0, g.format, 1, 1, 0, 2, 1, 0, ends[i]])
+        let color = g.z.many([0, 2])
+        let step = g.z.align(8)
+        g.z.u32(0); g.z.u32(0); g.z.u32(0); g.z.u64(0); g.z.u32(1); g.z.u64(color); g.z.u64(0); g.z.u64(0); g.z.u32(0); g.z.u64(0)
+        let order = g.z.many([0xffff_ffff, 0, 0x400, 0x400, 0, 0x180, 0, 0, 0xffff_ffff, 0x400, 0x1000, 0x100, 0x800, 0])
+        let info = g.z.start(38)
+        g.z.u32(0); g.z.u32(1); g.z.u64(part); g.z.u32(1); g.z.u64(step); g.z.u32(2); g.z.u64(order)
+        g.passes[i] = g.make(make, info)?
+    }
+}
+
+fn Gpu.make_layouts(mut g: Gpu, set: u64, pipeline: u64, pool: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+    // Numbers, lists, a picture and a sampler, by their place in `shaders.wgsl`.
+    let kinds: [Vec<u32>; 2] = [[6, 7, 7, 7, 7, 7, 2, 0, 7], [2, 0]]
+    for i in 0..2u64 {
+        let at = g.z.align(8)
+        for k in 0..kinds[i].len() {
+            let _ = g.z.many([k.to_u32(), kinds[i][k], 1, 0x11])
+            g.z.u64(0)
+        }
+        let info = g.z.start(32)
+        g.z.u32(0); g.z.u32(kinds[i].len().to_u32()); g.z.u64(at)
+        g.layouts[i] = g.make(set, info)?
+    }
+    let list = g.z.list(g.layouts)
+    let info = g.z.start(30)
+    g.z.u32(0); g.z.u32(2); g.z.u64(list); g.z.u32(0); g.z.u64(0)
+    g.layout = g.make(pipeline, info)?
+    let most = (PICTURES + OUTSIDE + 4).to_u32()
+    let sizes = g.z.many([0, most, 2, most, 6, 1, 7, 6])
+    let info = g.z.start(33)
+    g.z.u32(1); g.z.u32(most); g.z.u32(4); g.z.u64(sizes)
+    g.pool = g.make(pool, info)?
+}
+
+fn Gpu.make_pipelines(mut g: Gpu, module: u64, make: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+    let size = SHADERS.len() * 4
+    let code = need(Driver.calloc(size, 1))?
+    defer Driver.release(code)
+    put<u32>(code, SHADERS)
+    let info = g.z.start(16)
+    g.z.u32(0); g.z.u64(size); g.z.u64(code)
+    let shader = g.make(module, info)?
+    defer { let _ = call(Driver.find(g.find, g.instance, c"vkDestroyShaderModule"), g.device, shader, 0) }
+    let corners: [std.ffi.CStr; 6] = [c"quad_vs", c"quad_vs", c"tri_vs", c"glyph_vs", c"stroke_vs", c"image_vs"]
+    let paint: [std.ffi.CStr; 6] = [c"quad_fs", c"vibrancy_fs", c"tri_fs", c"glyph_fs", c"stroke_fs", c"image_fs"]
+    let used = g.z.used
+    for kind in 0..6u64 {
+        g.z.used = used
+        let stages = g.z.start(18)
+        g.z.u32(0); g.z.u32(1); g.z.u64(shader); g.z.u64(corners[kind].as_ptr()); g.z.u64(0)
+        let _ = g.z.start(18)
+        g.z.u32(0); g.z.u32(0x10); g.z.u64(shader); g.z.u64(paint[kind].as_ptr()); g.z.u64(0)
+        let input = g.z.start(19)
+        g.z.u32(0); g.z.u32(0); g.z.u64(0); g.z.u32(0); g.z.u64(0)
+        let shape = g.z.start(20)
+        for v in [0u32, 3, 0] { g.z.u32(v) }
+        let port = g.z.start(22)
+        g.z.u32(0); g.z.u32(1); g.z.u64(0); g.z.u32(1); g.z.u64(0)
+        let raster = g.z.start(23)
+        for v in [0u32, 0, 0, 0, 0, 0, 0, 0, 0, 0, bits(1.0)] { g.z.u32(v) }
+        let samples = g.z.start(24)
+        for v in [0u32, 1, 0, 0] { g.z.u32(v) }
+        g.z.u64(0); g.z.u32(0); g.z.u32(0)
+        // Colours arrive with their alpha already in them. A hole only takes away.
+        let one: u32 = if kind == HOLE { 0 } else { 1 }
+        let mix = g.z.many([1, one, 7, 0, one, 7, 0, 15])
+        let blend = g.z.start(26)
+        for v in [0u32, 0, 0, 1] { g.z.u32(v) }
+        g.z.u64(mix)
+        for _ in 0..4u64 { g.z.u32(0) }
+        let later = g.z.many([0, 1])
+        let moving = g.z.start(27)
+        g.z.u32(0); g.z.u32(2); g.z.u64(later)
+        let info = g.z.start(28)
+        g.z.u32(0); g.z.u32(2)
+        for p in [stages, input, shape, 0, port, raster, samples, 0, blend, moving, g.layout, g.passes[0]] { g.z.u64(p) }
+        g.z.u32(0); g.z.u64(0); g.z.u32(0xffff_ffff)
+        let out = g.z.zeros(8)
+        good(call(need(make)?, g.device, 0, 1, info, 0, out))?
+        g.pipelines.push(peek64(out))
+    }
+}
+
+fn Gpu.new_set(mut g: Gpu, layout: u64) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
+    let one = g.z.list([layout])
+    let info = g.z.start(34)
+    g.z.u64(g.pool); g.z.u32(1); g.z.u64(one)
+    let out = g.z.zeros(8)
+    good(call(g.f.sets, g.device, info, out))?
+    peek64(out)
+}
+/// Points one slot of a set at a picture or sampler, or at part of a buffer.
+fn Gpu.point(mut g: Gpu, set: u64, slot: u32, kind: u32, what: u64) needs { std.Unsafe, Driver } {
+    let info = g.z.start(35)
+    g.z.u64(set)
+    for v in [slot, 0, 1, kind] { g.z.u32(v) }
+    g.z.u64(if kind < 6 { what } else { 0 }); g.z.u64(if kind < 6 { 0 } else { what }); g.z.u64(0)
+    let _ = call(g.f.write_sets, g.device, 1, info, 0, 0)
+}
+
+fn Gpu.make_shared(mut g: Gpu, sampler: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+    g.z.used = 0
+    // Exact for letters, smooth for pictures.
+    for smooth in 0..2u32 {
+        let info = g.z.start(31)
+        for v in [0u32, smooth, smooth, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] { g.z.u32(v) }
+        g.samplers[smooth.to_u64()] = g.make(sampler, info)?
+    }
+    g.lists = g.block(LISTS, 0x30, 1)?
+    g.atlas_up = g.block(ATLAS * ATLAS, 1, 0)?
+    g.atlas = g.picture(GRAY, ATLAS.to_u32(), ATLAS.to_u32(), 6)?
+    g.set = g.new_set(g.layouts[0])?
+    let parts: [(u32, u32, u64, u64); 7] = [
+        (0, 6, 0, 16), (1, 7, AT_QUADS, MOST_QUADS * 80), (2, 7, AT_GLYPHS, MOST_GLYPHS * 32), (3, 7, AT_CLIPS, MOST_CLIPS * 32)
+        (4, 7, AT_STROKES, MOST_STROKES * 64), (5, 7, AT_IMAGES, MOST_IMAGES * 64), (8, 7, AT_TRIS, MOST_TRIS * 64),
+    ]
+    for p in parts { let at = g.z.list([g.lists.buffer, p.2, p.3]); g.point(g.set, p.0, p.1, at) }
+    let at = g.z.list([0, g.atlas.view, 5])
+    g.point(g.set, 6, 2, at)
+    let at = g.z.list([g.samplers[0], 0, 0])
+    g.point(g.set, 7, 0, at)
+    g.pictures = Vec.filled(PICTURES + OUTSIDE, Picture {})
+    let info = g.z.start(9)
+    g.z.u32(0)
+    g.arrived = g.make(g.f.semaphore, info)?
+    // An empty atlas, so the first frame has something to read.
+    let _ = Driver.clear(g.atlas_up.at, 0, ATLAS * ATLAS)
+    g.record()?
+    g.copy_rows(g.atlas_up.buffer, g.atlas.image, ATLAS.to_u32(), 0, ATLAS.to_u32(), false)
+    g.send(0, 0)?
+    g.rest()?
+}
+
+fn Gpu.turn(mut g: Gpu, image: u64, from: u32, to: u32, before: u32, after: u32, wait: u64, hold: u64) needs { std.Unsafe, Driver } {
+    let info = g.z.start(45)
+    for v in [before, after, from, to, 0xffff_ffff, 0xffff_ffff] { g.z.u32(v) }
+    g.z.u64(image)
+    for v in [1u32, 0, 1, 0, 1] { g.z.u32(v) }
+    let _ = call(g.f.barrier, g.commands, wait, hold, 0, 0, 0, 0, 0, 1, info)
+}
+/// Copies rows `y0` to `y1` into a picture and leaves it ready for the shaders.
+fn Gpu.copy_rows(mut g: Gpu, buffer: u64, image: u64, w: u32, y0: u32, y1: u32, used: bool) needs { std.Unsafe, Driver } {
+    g.turn(image, if used { 5 } else { 0 }, 7, if used { 0x20 } else { 0 }, 0x1000, if used { 0x80 } else { 1 }, 0x1000)
+    // Only the atlas is copied in parts, and it has one byte per pixel.
+    let area = g.z.list([(y0 * w).to_u64()])
+    for v in [0u32, 0, 1, 0, 0, 1, 0, y0, 0, w, y1 - y0, 1] { g.z.u32(v) }
+    let _ = call(g.f.copy_in, g.commands, buffer, image, 7, 1, area)
+    g.turn(image, 7, 5, 0x1000, 0x20, 0x1000, 0x80)
+}
+
+/// Replaces picture `slot`. `rows` is the length of one row in bytes.
+fn Gpu.upload(mut g: Gpu, slot: u64, pixels: [u8], w: u32, h: u32, rows: u64, format: u32) needs { std.Unsafe, Driver } fails { Trouble } {
+    g.rest()?
+    let hold = g.block(w.to_u64() * h.to_u64() * 4, 1, 0)?
+    defer g.drop_block(hold)
+    for y in 0..h.to_u64() {
+        let from = y * rows
+        let _ = Driver.copy_in(hold.at + y * w.to_u64() * 4, pixels[from..from + w.to_u64() * 4], w.to_u64() * 4)
+    }
+    let p = g.picture(format, w, h, 6)?
+    errdefer {
+        if g.busy { let _ = call(g.f.idle, g.device) }
+        g.drop_picture(p)
+    }
+    g.record()?
+    g.copy_rows(hold.buffer, p.image, w, 0, h, false)
+    g.send(0, 0)?
+    g.rest()?
+    p.set = g.new_set(g.layouts[1])?
+    let at = g.z.list([0, p.view, 5])
+    g.point(p.set, 0, 2, at)
+    let at = g.z.list([g.samplers[1], 0, 0])
+    g.point(p.set, 1, 0, at)
+    let old = g.pictures[slot]
+    g.pictures[slot] = p
+    if old.image != 0 { g.drop_picture(old) }
+}
+fn Gpu.forget(mut g: Gpu, slot: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+    g.rest()?
+    let old = g.pictures[slot]
+    g.pictures[slot] = Picture {}
+    if old.image != 0 { g.drop_picture(old) }
+}
+
+fn Gpu.new_frame(mut g: Gpu, view: u64, w: u32, h: u32) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
+    let list = g.z.list([view])
+    let info = g.z.start(37)
+    g.z.u32(0); g.z.u64(g.passes[0]); g.z.u32(1); g.z.u64(list); g.z.u32(w); g.z.u32(h); g.z.u32(1)
+    g.make(g.f.frame, info)?
+}
+fn Gpu.drop_pages(mut g: Gpu) needs { Driver } {
+    for p in g.pages {
+        let _ = call(g.f.drop_frame, g.device, p.frame, 0)
+        let _ = call(g.f.drop_view, g.device, p.view, 0)
+        let _ = call(g.f.drop_semaphore, g.device, p.ready, 0)
+    }
+    g.pages.clear()
+}
+
+/// Matches the window's images to its size. Returns false while there is nothing to draw on, as when it is minimized.
+fn Gpu.fit(mut g: Gpu, pw: u32, ph: u32) -> bool needs { std.Unsafe, Driver } fails { Trouble } {
+    let about = g.z.zeros(56)
+    good(call(need(g.f.surface_info)?, g.card, g.surface, about))?
+    let (w, h, transform, blend) = swap_settings(g.android, pw, ph,
+        peek32(about + 8), peek32(about + 12), peek32(about + 36), peek32(about + 40), peek32(about + 44))?
+    if w == 0 || h == 0 { return false }
+    if !g.stale && w == g.w && h == g.h { return true }
+    let _ = call(g.f.idle, g.device)
+    g.drop_pages()
+    let least = peek32(about) + 1
+    let most = peek32(about + 4)
+    let old = g.chain
+    let info = g.z.start(1_000_001_000)
+    g.z.u32(0); g.z.u64(g.surface)
+    for v in [if most != 0 && least > most { most } else { least }, g.format, 0, w, h, 1, 0x10, 0, 0] { g.z.u32(v) }
+    g.z.u64(0)
+    for v in [transform, blend, 2, 1] { g.z.u32(v) }
+    g.z.u64(old)
+    g.chain = g.make(g.f.chain, info)?
+    if old != 0 { let _ = call(g.f.drop_chain, g.device, old, 0) }
+    let count = g.z.many([16])
+    let list = g.z.zeros(128)
+    if call(g.f.chain_images, g.device, g.chain, count, list) != 0 { fail .Vulkan }
+    for i in 0..peek32(count).to_u64() {
+        let view = g.view(peek64(list + i * 8), g.format)?
+        errdefer { let _ = call(g.f.drop_view, g.device, view, 0) }
+        let info = g.z.start(9)
+        g.z.u32(0)
+        let ready = g.make(g.f.semaphore, info)?
+        errdefer { let _ = call(g.f.drop_semaphore, g.device, ready, 0) }
+        g.pages.push(Page { view: view, frame: g.new_frame(view, w, h)?, ready: ready })
+    }
+    g.w = w
+    g.h = h
+    g.stale = false
+    true
+}
+
+/// Matches the picture kept in memory to a size in pixels.
+fn Gpu.fit_target(mut g: Gpu, w: u32, h: u32) needs { std.Unsafe, Driver } fails { Trouble } {
+    if g.target.image != 0 && g.target_w == w && g.target_h == h { return }
+    if g.target.image != 0 {
+        let _ = call(g.f.drop_frame, g.device, g.target_frame, 0)
+        g.drop_picture(g.target)
+        g.drop_block(g.readback)
+        g.target = Picture {}
+        g.target_frame = 0
+        g.readback = Block {}
+    }
+    g.target = g.picture(g.format, w, h, 0x11)?
+    g.target_frame = g.new_frame(g.target.view, w, h)?
+    g.readback = g.block(w.to_u64() * h.to_u64() * 4, 2, 8)?
+    g.target_w = w
+    g.target_h = h
+}
+
+fn Gpu.draw(g: Gpu, pipeline: u64, from: u64, to: u64) needs { Driver } {
+    let _ = call(g.f.use_pipeline, g.commands, 0, g.pipelines[pipeline])
+    let _ = call(g.f.draw, g.commands, 6, to - from, 0, from)
+}
+
+/// Draws a frame, to the window when `shown` or else to memory at `pw` by `ph` pixels. `rows` are the atlas rows that changed.
+/// Returns false if there was nothing to draw on.
+fn Gpu.render(mut g: Gpu, f: Frame, background: Background, atlas: [u8], rows: Option<(u64, u64)>, shown: bool, pw: u32, ph: u32) -> bool needs { std.Unsafe, Driver } fails { Trouble } {
+    g.rest()?
+    let page: u64 = 0
+    if shown {
+        if !g.fit(pw, ph)? { return false }
+        let at = g.z.many([0])
+        let got = call(g.f.next_image, g.device, g.chain, 1_000_000_000, g.arrived, 0, at)
+        if got == -1_000_001_004 { g.stale = true; return false }
+        // 1 and 2 mean no image came free in time.
+        if got == 1 || got == 2 { return false }
+        good(got)?
+        page = peek32(at).to_u64()
+    } else { g.fit_target(pw, ph)? }
+    let w = if shown { g.w } else { pw }
+    let h = if shown { g.h } else { ph }
+    let base = g.lists.at
+    let _ = g.z.align(8)
+    put<u32>(base, [bits(f.w.to_f32()), bits(f.h.to_f32()), bits(f.scale), g.sent.to_u32()])
+    put<QuadInst>(base + AT_QUADS, f.quads)
+    put<GlyphInst>(base + AT_GLYPHS, f.glyphs)
+    put<ClipRect>(base + AT_CLIPS, f.clips)
+    put<StrokeInst>(base + AT_STROKES, f.strokes)
+    put<ImageInst>(base + AT_IMAGES, f.images)
+    put<TriInst>(base + AT_TRIS, f.tris)
+
+    g.record()?
+    if rows is .Some(r) {
+        let from = r.0 * ATLAS
+        let to = r.1 * ATLAS
+        let _ = Driver.copy_in(g.atlas_up.at + from, atlas[from..to], to - from)
+        g.copy_rows(g.atlas_up.buffer, g.atlas.image, ATLAS.to_u32(), r.0.to_u32(), r.1.to_u32(), true)
+    }
+    let c = background.color
+    let clear = g.z.many([bits(c[0]), bits(c[1]), bits(c[2]), bits(c[3])])
+    let info = g.z.start(43)
+    g.z.u64(g.passes[if shown { 0u64 } else { 1u64 }]); g.z.u64(if shown { g.pages[page].frame } else { g.target_frame })
+    for v in [0u32, 0, w, h, 1] { g.z.u32(v) }
+    g.z.u64(clear)
+    let _ = call(g.f.begin_pass, g.commands, info, 0)
+    // The shaders' Y points up and Vulkan's points down, so the view is flipped.
+    let view = g.z.many([0, bits(h.to_f32()), bits(w.to_f32()), bits(-h.to_f32()), 0, bits(1.0)])
+    let _ = call(g.f.view_port, g.commands, 0, 1, view)
+    let crop = g.z.many([0, 0, w, h])
+    let _ = call(g.f.crop, g.commands, 0, 1, crop)
+    let sets = g.z.list([g.set])
+    let _ = call(g.f.use_sets, g.commands, 0, g.layout, 0, 1, sets, 0, 0)
+    let hand = g.z.zeros(8)
+
+    for i in 0..f.steps.len() {
+        let s = f.steps[i]
+        let from = if i == 0 && background.replaces_first { s.from + 1 } else { s.from }
+        if from >= s.to { continue }
+        if s.what == IMAGE {
+            if g.pictures[s.slot].set == 0 { continue }
+            put<u64>(hand, [g.pictures[s.slot].set])
+            let _ = call(g.f.use_sets, g.commands, 0, g.layout, 1, 1, hand, 0, 0)
+        }
+        g.draw(s.what, from, s.to)
+    }
+    let _ = call(g.f.end_pass, g.commands)
+    if !shown {
+        let area = g.z.list([0])
+        for v in [0u32, 0, 1, 0, 0, 1, 0, 0, 0, w, h, 1] { g.z.u32(v) }
+        let _ = call(g.f.copy_out, g.commands, g.target.image, 6, g.readback.buffer, 1, area)
+        let ready = g.z.start(44)
+        for v in [0x1000u32, 0x2000, 0xffff_ffff, 0xffff_ffff] { g.z.u32(v) }
+        g.z.u64(g.readback.buffer); g.z.u64(0); g.z.u64(g.readback.size)
+        let _ = call(g.f.barrier, g.commands, 0x1000, 0x4000, 0, 0, 0, 1, ready, 0, 0)
+    }
+    g.sent += 1
+    if !shown { g.send(0, 0)?; return true }
+    let ready = g.pages[page].ready
+    g.send(g.arrived, ready)?
+    let one = g.z.list([ready])
+    let chain = g.z.list([g.chain])
+    let which = g.z.many([page.to_u32()])
+    let info = g.z.start(1_000_001_001)
+    g.z.u32(1); g.z.u64(one); g.z.u32(1); g.z.u64(chain); g.z.u64(which); g.z.u64(0)
+    let result = call(g.f.present, g.queue, info)
+    if result == -1_000_001_004 { g.stale = true; return false }
+    if result == 1_000_001_003 { g.stale = !g.android } else { good(result)? }
+    true
+}
+
+/// Copies out the last picture drawn to memory, blue first. Returns the bytes written.
+fn Gpu.pixels(mut g: Gpu, mut out: [u8]) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
+    if g.target.image == 0 || out.len() < g.readback.size { return 0 }
+    g.rest()?
+    let _ = Driver.copy_out(mut out, g.readback.at, g.readback.size)
+    if g.format == RGBA {
+        for i in 0..g.readback.size / 4 { let r = out[i * 4]; out[i * 4] = out[i * 4 + 2]; out[i * 4 + 2] = r }
+    }
+    g.readback.size
+}
+/// The frame still being drawn, or 0. `token` 0 asks about the newest.
+fn Gpu.pending(g: Gpu, token: u64) -> u64 needs { Driver } {
+    let t = if token == 0 { g.sent } else { token }
+    if g.busy && t == g.sent && call(g.f.status, g.device, g.fence) == 1 { t } else { 0 }
+}
+
+/// Also runs when opening a replacement fails partway through.
+fn Gpu.drop_resources(mut g: Gpu) needs { std.Unsafe, Driver } {
+    let _ = call(g.f.idle, g.device)
+    g.z.used = 0
+    g.drop_pages()
+    for i in 0..g.pictures.len() { let p = g.pictures[i]; if p.image != 0 { g.drop_picture(p) } }
+    if g.target.image != 0 { let _ = call(g.f.drop_frame, g.device, g.target_frame, 0); g.drop_picture(g.target); g.drop_block(g.readback) }
+    g.drop_picture(g.atlas)
+    g.drop_block(g.atlas_up)
+    g.drop_block(g.lists)
+    if g.chain != 0 { let _ = call(g.f.drop_chain, g.device, g.chain, 0) }
+    let _ = call(g.f.drop_semaphore, g.device, g.arrived, 0)
+    let _ = call(Driver.find(g.find, g.instance, c"vkDestroyDescriptorPool"), g.device, g.pool, 0)
+    for v in g.samplers { let _ = call(Driver.find(g.find, g.instance, c"vkDestroySampler"), g.device, v, 0) }
+    for v in g.pipelines { let _ = call(Driver.find(g.find, g.instance, c"vkDestroyPipeline"), g.device, v, 0) }
+    let _ = call(Driver.find(g.find, g.instance, c"vkDestroyPipelineLayout"), g.device, g.layout, 0)
+    for v in g.layouts { let _ = call(Driver.find(g.find, g.instance, c"vkDestroyDescriptorSetLayout"), g.device, v, 0) }
+    for v in g.passes { let _ = call(Driver.find(g.find, g.instance, c"vkDestroyRenderPass"), g.device, v, 0) }
+}
+fn Gpu.close(mut g: Gpu) needs { std.Unsafe, Driver } {
+    g.drop_resources()
+    let _ = call(Driver.find(g.find, g.instance, c"vkDestroyFence"), g.device, g.fence, 0)
+    let _ = call(Driver.find(g.find, g.instance, c"vkDestroyCommandPool"), g.device, g.command_pool, 0)
+    let _ = call(g.f.drop_device, g.device, 0)
+    if g.surface != 0 { let _ = call(g.f.drop_surface, g.instance, g.surface, 0) }
+    let _ = call(g.f.drop_instance, g.instance, 0)
+    Driver.release(g.z.base)
+    unload(g.library)
+}

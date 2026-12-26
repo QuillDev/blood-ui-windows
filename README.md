@@ -1,6 +1,6 @@
 # blood-ui-windows
 
-The Windows half of [Blood](https://github.com/anomalyco/blood)'s `ui` library, written in Blood instead of C.
+Native drawing and input in [Blood](https://github.com/anomalyco/blood). Use the portable packages without a UI toolkit, or use `host` with Blood’s `ui` on Windows.
 
 `ui` draws windows, buttons and text. On Windows its bottom layer is C, using DirectX 12. This replaces that layer with Blood code that calls Windows directly and draws with Vulkan, or on the processor when there is no Vulkan. Programs don't change.
 
@@ -18,7 +18,7 @@ blood build gallery --target x86_64-pc-windows-msvc -o gallery.exe
 
 ## Use it
 
-Pin this repository as a submodule and list both `host` and `paint` as workspace members. The Windows calls require workspace access to `std.Unsafe`. Use one copy of the UI kit: either the example packages under `pkg` listed in `workspace.blood`, or a compatible kit such as `nako-blood-ui/kit` without a second Windows host. Depend on both `ui` and `host`:
+Pin this repository as a submodule and list `host`, `paint`, `recovery` and `vulkan` as workspace members. The Windows calls require workspace access to `std.Unsafe`. Use one copy of the UI kit: either the example packages under `pkg` listed in `workspace.blood`, or a compatible kit such as `nako-blood-ui/kit` without a second Windows host. Depend on both `ui` and `host`:
 
 ```
 Dep { name: "ui", allow_ffi: true }
@@ -26,6 +26,22 @@ Dep { name: "host", allow_ffi: true }
 ```
 
 `pkg/ui` is Blood 0.0.22's own `ui` with two changes. Its Windows C files are gone, because two copies of the same functions can't be linked. Its limits on memory use (`@budget(max_heap_allocs: 0)`) are gone too, because they would count what this host uses. Its tests, examples and mobile parts are left out.
+
+## Share a frame between Vulkan and the CPU
+
+For a native window you already own, include `paint` and `vulkan`. The app needs `ffi: Ffi {}`, `Dep { name: "vulkan", allow_ffi: true }` and `Dep { name: "paint" }`. Provide `std.Unsafe` and `vulkan.Driver` at entry. No UI library or Vulkan SDK is required.
+
+Open one `vulkan.Device` with `.Win32 { instance, window }`, `.Xlib { display, window }`, `.Android { window }` or `.Offscreen`. Keep the native handles alive until `vulkan.Device.close(move device)`. Use a 64-bit target. On X11 initialize Xlib threading before opening the display.
+
+```blood
+let frame = vulkan.Frame.new(128, 80, 2.0)
+let ok = frame.quad(paint.Quad {
+    rect: std.simd.f32x4.from_array([24.0, 20.0, 80.0, 40.0])
+    fill: std.simd.f32x4.from_array([0.125, 0.25, 0.875, 1.0]).to_f16()
+}, paint.Clip {})
+```
+
+Submit shapes in drawing order. An append returns false if the list is full. `device.present(frame, 256, 160)` returns false if the surface is temporarily unavailable. On a driver error, close it and use `frame.draw(mut surface, 256, 160)` with a `paint.Surface`. For textures and glyphs use `device.upload` and `device.render` with atlas updates, or `frame.draw_with` with the corresponding bitmaps and atlas. `device.pixels` reads offscreen pixels as BGRA bytes. The `recovery` package can schedule a retry using monotonic nanoseconds.
 
 ## Draw without a window
 

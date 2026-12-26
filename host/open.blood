@@ -15,7 +15,7 @@ fn register() needs { std.Unsafe, Win } {
     })
 }
 
-fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win, Reader, std.sys.Stdio } {
+fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win, Reader, vulkan.Driver, std.sys.Stdio } {
     let at = Win.calloc(1, std.mem.size_of<Shell>() + std.mem.size_of<Inbox>())
     if at == 0 { return 0 }
     let h = Host { at: at }

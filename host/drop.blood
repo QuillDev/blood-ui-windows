@@ -51,7 +51,7 @@ fn Host.take_drop(h: Host, d: u64) needs { std.Unsafe, Win } {
 @target(os: "windows")
 @export("blood_ui_drop_point")
 pub fn blood_ui_drop_point(host: u64, mut out: [f32]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words, Reader } {
+    provide { std.Unsafe } { provide { Win, Words, Reader, vulkan.Driver } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -63,7 +63,7 @@ pub fn blood_ui_drop_point(host: u64, mut out: [f32]) -> u64 {
 @target(os: "windows")
 @export("blood_ui_drop_read")
 pub fn blood_ui_drop_read(host: u64, mut out: [u8]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words, Reader } {
+    provide { std.Unsafe } { provide { Win, Words, Reader, vulkan.Driver } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
