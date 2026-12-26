@@ -14,3 +14,16 @@ test "a multiple-key action keeps native bits without inventing a key release" {
     assert key is .Key { code, phase, state, action }
         && code == 29 && phase == .Other && action == 2 && state == 0x8000_0001
 }
+
+test "wheel and rotary input preserve fractional steps, positions and modifiers" {
+    let raw = android.Event.Pointer { id: 0, action: 8, x: 210.0, y: 400.0 }
+    let wheel = with_motion(raw, android.Motion {
+        horizontal: -0.25, vertical: 0.5, buttons: 2, modifiers: 65
+    })
+    assert wheel is .Scroll { x, y, dx, dy, button, state, action }
+        && x == 210.0 && y == 400.0 && dx == -0.25 && dy == -0.5
+        && button == 2 && state == 65 && action == 8
+    let rotary = with_motion(raw, android.Motion { scroll: -1.5 })
+    assert rotary is .Scroll { dx, dy, .. } && dx == 0.0 && dy == 1.5
+    assert event(raw) is .Pointer { action, phase, .. } && action == 8 && phase == .Other
+}
