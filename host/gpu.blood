@@ -50,12 +50,15 @@ struct Page { view: u64, frame: u64, ready: u64 }
 struct Gpu {
     z: Zone
     f: Calls
+    library: u64
+    find: u64
     instance: u64
     device: u64
     card: u64
     queue: u64
     memory: Vec<u32>
     surface: u64
+    command_pool: u64
     commands: u64
     fence: u64
     busy: bool = false
@@ -107,9 +110,13 @@ fn need(v: u64) -> u64 fails { Trouble } { if v == 0 { fail .Vulkan } else { v }
 
 fn Gpu.open(window: u64) -> Gpu needs { std.Unsafe, Win } fails { Trouble } {
     // System32 only, never the current folder.
-    let find = need(Win.symbol(need(Win.library(c"vulkan-1.dll", 0, 0x800))?, c"vkGetInstanceProcAddr"))?
+    let library = need(Win.library(c"vulkan-1.dll", 0, 0x800))?
+    errdefer { let _ = Win.unload(library) }
+    let find = need(Win.symbol(library, c"vkGetInstanceProcAddr"))?
     let z = Zone.new(65_536)
     let _ = need(z.base)?
+    let base = z.base
+    errdefer Win.release(base)
     let app = z.start(0)
     z.u64(0); z.u32(0); z.u64(0); z.u32(0); z.u32(0x40_1000)
     let names = z.list([c"VK_KHR_surface".as_ptr(), c"VK_KHR_win32_surface".as_ptr()])
@@ -118,6 +125,7 @@ fn Gpu.open(window: u64) -> Gpu needs { std.Unsafe, Win } fails { Trouble } {
     let out = z.zeros(8)
     good(call(need(Win.find(find, 0, c"vkCreateInstance"))?, info, 0, out))?
     let instance = peek64(out)
+    errdefer { let _ = call(Win.find(find, instance, c"vkDestroyInstance"), instance, 0) }
     let surface: u64 = 0
     if window != 0 {
         let info = z.start(1_000_009_000)
@@ -126,6 +134,7 @@ fn Gpu.open(window: u64) -> Gpu needs { std.Unsafe, Win } fails { Trouble } {
         surface = peek64(out)
     }
 
+    errdefer { if surface != 0 { let _ = call(Win.find(find, instance, c"vkDestroySurfaceKHR"), instance, surface, 0) } }
     let count = z.many([16])
     let cards = z.zeros(128)
     good(call(Win.find(find, instance, c"vkEnumeratePhysicalDevices"), instance, count, cards))?
@@ -161,12 +170,14 @@ fn Gpu.open(window: u64) -> Gpu needs { std.Unsafe, Win } fails { Trouble } {
     z.u32(0); z.u32(1); z.u64(line); z.u32(0); z.u64(0); z.u32(if window == 0 { 0 } else { 1 }); z.u64(names); z.u64(0)
     good(call(need(Win.find(find, instance, c"vkCreateDevice"))?, card, info, 0, out))?
     let device = peek64(out)
+    errdefer { let _ = call(Win.find(find, instance, c"vkDestroyDevice"), device, 0) }
     let _ = call(Win.find(find, instance, c"vkGetDeviceQueue"), device, family.to_u64(), 0, out)
     let queue = peek64(out)
     let info = z.start(39)
     z.u32(2); z.u32(family)
     good(call(Win.find(find, instance, c"vkCreateCommandPool"), device, info, 0, out))?
     let pool = peek64(out)
+    errdefer { let _ = call(Win.find(find, instance, c"vkDestroyCommandPool"), device, pool, 0) }
     let info = z.start(40)
     z.u64(pool); z.u32(0); z.u32(1)
     good(call(Win.find(find, instance, c"vkAllocateCommandBuffers"), device, info, out))?
@@ -175,8 +186,10 @@ fn Gpu.open(window: u64) -> Gpu needs { std.Unsafe, Win } fails { Trouble } {
     z.u32(0)
     good(call(Win.find(find, instance, c"vkCreateFence"), device, info, 0, out))?
     let fence = peek64(out)
+    errdefer { let _ = call(Win.find(find, instance, c"vkDestroyFence"), device, fence, 0) }
 
     let g = Gpu {
+        library: library, find: find, command_pool: pool,
         z: move z, instance: instance, device: device, card: card, queue: queue, memory: move memory, surface: surface, commands: commands, fence: fence,
         f: Calls {
             wait: need(Win.find(find, instance, c"vkWaitForFences"))?, reset: need(Win.find(find, instance, c"vkResetFences"))?
@@ -208,6 +221,7 @@ fn Gpu.open(window: u64) -> Gpu needs { std.Unsafe, Win } fails { Trouble } {
             drop_surface: Win.find(find, instance, c"vkDestroySurfaceKHR"), drop_instance: need(Win.find(find, instance, c"vkDestroyInstance"))?
         },
     }
+    errdefer g.drop_resources()
     g.make_passes(Win.find(find, instance, c"vkCreateRenderPass"))?
     g.make_layouts(Win.find(find, instance, c"vkCreateDescriptorSetLayout"), Win.find(find, instance, c"vkCreatePipelineLayout"), Win.find(find, instance, c"vkCreateDescriptorPool"))?
     g.make_pipelines(Win.find(find, instance, c"vkCreateShaderModule"), Win.find(find, instance, c"vkCreateGraphicsPipelines"))?
@@ -273,7 +287,9 @@ fn Gpu.block(mut g: Gpu, size: u64, usage: u32, nice: u32) -> Block needs { std.
     let buffer = g.make(g.f.buffer, info)?
     let wants = g.z.zeros(24)
     let _ = call(g.f.buffer_needs, g.device, buffer, wants)
-    let memory = g.reserve(wants, 6, nice)?
+    let memory: u64 = 0
+    errdefer g.drop_block(Block { buffer: buffer, memory: memory })
+    memory = g.reserve(wants, 6, nice)?
     good(call(g.f.bind_buffer, g.device, buffer, memory, 0))?
     let out = g.z.zeros(8)
     good(call(g.f.map, g.device, memory, 0, 0xffff_ffff_ffff_ffff, 0, out))?
@@ -296,7 +312,9 @@ fn Gpu.picture(mut g: Gpu, format: u32, w: u32, h: u32, usage: u32) -> Picture n
     let image = g.make(g.f.image, info)?
     let wants = g.z.zeros(24)
     let _ = call(g.f.image_needs, g.device, image, wants)
-    let memory = g.reserve(wants, 1, 0)?
+    let memory: u64 = 0
+    errdefer g.drop_picture(Picture { image: image, memory: memory })
+    memory = g.reserve(wants, 1, 0)?
     good(call(g.f.bind_image, g.device, image, memory, 0))?
     Picture { image: image, memory: memory, view: g.view(image, format)?, set: 0 }
 }
@@ -356,10 +374,12 @@ const IMAGE: u64 = 5
 fn Gpu.make_pipelines(mut g: Gpu, module: u64, make: u64) needs { std.Unsafe, Win } fails { Trouble } {
     let size = SHADERS.len() * 4
     let code = need(Win.calloc(size, 1))?
+    defer Win.release(code)
     put<u32>(code, SHADERS)
     let info = g.z.start(16)
     g.z.u32(0); g.z.u64(size); g.z.u64(code)
     let shader = g.make(module, info)?
+    defer { let _ = call(Win.find(g.find, g.instance, c"vkDestroyShaderModule"), g.device, shader, 0) }
     let corners: [std.ffi.CStr; 6] = [c"quad_vs", c"quad_vs", c"tri_vs", c"glyph_vs", c"stroke_vs", c"image_vs"]
     let paint: [std.ffi.CStr; 6] = [c"quad_fs", c"vibrancy_fs", c"tri_fs", c"glyph_fs", c"stroke_fs", c"image_fs"]
     let used = g.z.used
@@ -470,16 +490,20 @@ fn Gpu.copy_rows(mut g: Gpu, buffer: u64, image: u64, w: u32, y0: u32, y1: u32, 
 fn Gpu.upload(mut g: Gpu, slot: u64, pixels: [u8], w: u32, h: u32, rows: u64, format: u32) needs { std.Unsafe, Win } fails { Trouble } {
     g.rest()?
     let hold = g.block(w.to_u64() * h.to_u64() * 4, 1, 0)?
+    defer g.drop_block(hold)
     for y in 0..h.to_u64() {
         let from = y * rows
         let _ = Win.copy_in(hold.at + y * w.to_u64() * 4, pixels[from..from + w.to_u64() * 4], w.to_u64() * 4)
     }
     let p = g.picture(format, w, h, 6)?
+    errdefer {
+        if g.busy { let _ = call(g.f.idle, g.device) }
+        g.drop_picture(p)
+    }
     g.record()?
     g.copy_rows(hold.buffer, p.image, w, 0, h, false)
     g.send(0, 0)?
     g.rest()?
-    g.drop_block(hold)
     p.set = g.new_set(g.layouts[1])?
     let at = g.z.list([0, p.view, 5])
     g.point(p.set, 0, 2, at)
@@ -538,9 +562,11 @@ fn Gpu.fit(mut g: Gpu) -> bool needs { std.Unsafe, Win } fails { Trouble } {
     good(call(g.f.chain_images, g.device, g.chain, count, list))?
     for i in 0..peek32(count).to_u64() {
         let view = g.view(peek64(list + i * 8), BGRA)?
+        errdefer { let _ = call(g.f.drop_view, g.device, view, 0) }
         let info = g.z.start(9)
         g.z.u32(0)
         let ready = g.make(g.f.semaphore, info)?
+        errdefer { let _ = call(g.f.drop_semaphore, g.device, ready, 0) }
         g.pages.push(Page { view: view, frame: g.new_frame(view, w, h)?, ready: ready })
     }
     g.w = w
@@ -556,6 +582,9 @@ fn Gpu.fit_target(mut g: Gpu, w: u32, h: u32) needs { std.Unsafe, Win } fails { 
         let _ = call(g.f.drop_frame, g.device, g.target_frame, 0)
         g.drop_picture(g.target)
         g.drop_block(g.readback)
+        g.target = Picture {}
+        g.target_frame = 0
+        g.readback = Block {}
     }
     g.target = g.picture(BGRA, w, h, 0x11)?
     g.target_frame = g.new_frame(g.target.view, w, h)?
@@ -664,8 +693,8 @@ fn Gpu.pending(g: Gpu, token: u64) -> u64 needs { Win } {
     if g.busy && t == g.sent && call(g.f.status, g.device, g.fence) == 1 { t } else { 0 }
 }
 
-/// Lets everything go. The device takes what it made with it, except memory-backed things, which go first.
-fn Gpu.close(mut g: Gpu) needs { std.Unsafe, Win } {
+/// Also runs when opening a replacement fails partway through.
+fn Gpu.drop_resources(mut g: Gpu) needs { std.Unsafe, Win } {
     let _ = call(g.f.idle, g.device)
     g.z.used = 0
     g.drop_pages()
@@ -675,8 +704,29 @@ fn Gpu.close(mut g: Gpu) needs { std.Unsafe, Win } {
     g.drop_block(g.atlas_up)
     g.drop_block(g.lists)
     if g.chain != 0 { let _ = call(g.f.drop_chain, g.device, g.chain, 0) }
+    let _ = call(g.f.drop_semaphore, g.device, g.arrived, 0)
+    let _ = call(Win.find(g.find, g.instance, c"vkDestroyDescriptorPool"), g.device, g.pool, 0)
+    for v in g.samplers { let _ = call(Win.find(g.find, g.instance, c"vkDestroySampler"), g.device, v, 0) }
+    for v in g.pipelines { let _ = call(Win.find(g.find, g.instance, c"vkDestroyPipeline"), g.device, v, 0) }
+    let _ = call(Win.find(g.find, g.instance, c"vkDestroyPipelineLayout"), g.device, g.layout, 0)
+    for v in g.layouts { let _ = call(Win.find(g.find, g.instance, c"vkDestroyDescriptorSetLayout"), g.device, v, 0) }
+    for v in g.passes { let _ = call(Win.find(g.find, g.instance, c"vkDestroyRenderPass"), g.device, v, 0) }
+}
+fn Gpu.close(mut g: Gpu) needs { std.Unsafe, Win } {
+    g.drop_resources()
+    let _ = call(Win.find(g.find, g.instance, c"vkDestroyFence"), g.device, g.fence, 0)
+    let _ = call(Win.find(g.find, g.instance, c"vkDestroyCommandPool"), g.device, g.command_pool, 0)
     let _ = call(g.f.drop_device, g.device, 0)
     if g.surface != 0 { let _ = call(g.f.drop_surface, g.instance, g.surface, 0) }
     let _ = call(g.f.drop_instance, g.instance, 0)
     Win.release(g.z.base)
+    let _ = Win.unload(g.library)
+}
+
+/// Rebuild both kinds of texture from tight, red-first pixels before the first frame.
+fn Gpu.restore(mut g: Gpu, pictures: [Bitmap]) needs { std.Unsafe, Win } fails { Trouble } {
+    for i in 0..pictures.len() {
+        let b = pictures[i]
+        if b.w != 0 { g.upload(i, b.px, b.w.to_u32(), b.h.to_u32(), b.w * 4, RGBA)? }
+    }
 }

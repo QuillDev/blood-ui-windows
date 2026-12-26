@@ -68,10 +68,9 @@ struct Shell {
     gpu: u64
     /// The text engine, in a box, opened the first time text is measured or drawn.
     text: u64
-    /// The renderer that needs no graphics card, in a box. 0 unless it is in use.
+    /// Keeps uploaded pixels even while the graphics card draws.
     plain: u64
-    /// How often the card has been lost lately.
-    losses: u32
+    recovery: Recovery
     solid: Solid
     /// Windows mixes this window with what is behind it, pixel by pixel.
     layered: bool
@@ -303,7 +302,11 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
     if !s.closing || s.users != 0 || s.gone { return }
     h.edit { mut s => s.gone = true }
     h.stop_script()
-    if s.save_picture { let _ = h.save(options(command_line()).picture) }
+    if s.save_picture {
+        let _ = h.save(options(command_line()).picture)
+        // Reading back the final frame can lose the device.
+        s = h.read()
+    }
     for id in s.hotkeys { if id != 0 && s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
     if s.gpu != 0 {
         let g = std.hot.box_into_inner<Gpu>(s.gpu)

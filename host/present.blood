@@ -1,19 +1,50 @@
 /// Turns what `ui` asks for into frames, pictures and files.
 namespace host
 
-/// Takes the window's Vulkan renderer out of its box, opening it the first time. Give it back with `put_gpu`.
-/// `.None` means the window draws on the processor instead.
-fn Host.take_gpu(h: Host) -> Option<Gpu> needs { std.Unsafe, Win } {
+/// Back off from 50 ms to two seconds. A device that opens but immediately fails to draw isn't healthy.
+@repr(C) @derive(Copy)
+struct Recovery { retry_at: u64 = 0, delay: u64 = 0, healthy: u32 = 0 }
+
+fn Recovery.lost(mut r: Recovery, time: u64) {
+    r.delay = if r.delay == 0 { 50_000_000 } else { std.num.min(r.delay * 2, 2_000_000_000) }
+    r.retry_at = time + r.delay
+    r.healthy = 0
+}
+fn Recovery.presented(mut r: Recovery) {
+    r.healthy += 1
+    if r.healthy == 4 { r = Recovery {} }
+}
+fn Host.lost_gpu(h: Host) needs { std.Unsafe, Win } {
+    let time = now()
+    h.edit { mut s => s.gpu = 0; s.recovery.lost(time) }
+}
+
+/// The processor's copy of the pictures outlives any one graphics card.
+fn Host.plain_box(h: Host) -> u64 needs { std.Unsafe } {
+    let old = h.read().plain
+    if old != 0 { return old }
+    let at = std.hot.box_new<Plain>(Plain.new())
+    h.edit { mut s => s.plain = at }
+    at
+}
+
+/// Only drawing switches back from the processor, so uploads can't invalidate the last frame's pixels.
+fn Host.take_gpu(h: Host, drawing: bool = false) -> Option<Gpu> needs { std.Unsafe, Win } {
     let s = h.read()
     if s.gpu != 0 { return .Some(std.hot.box_take<Gpu>(s.gpu)) }
-    if s.plain != 0 { return .None }
-    // A card that keeps failing isn't worth waiting for.
-    let opened = if s.losses >= 3 || asked_for_plain() { Option<Gpu>.None } else { try { Option<Gpu>.Some(Gpu.open(s.window)?) } catch { Trouble.Vulkan => .None } }
-    if opened is .None {
-        let at = std.hot.box_new<Plain>(Plain.new())
-        h.edit { mut s => s.plain = at }
+    if s.recovery.retry_at != 0 && (!drawing || now() < s.recovery.retry_at) { return .None }
+    if asked_for_plain() { h.edit { mut s => s.recovery.retry_at = std.u64.MAX }; return .None }
+    let g = Gpu.open(s.window) ?? { h.lost_gpu(); return .None }
+    if s.plain != 0 {
+        let p = std.hot.box_take<Plain>(s.plain)
+        defer std.hot.box_put<Plain>(s.plain, move p)
+        g.restore(p.pictures) ?? { g.close(); h.lost_gpu(); return .None }
+        p.close()
+        p.at = 0
+        p.w = 0
+        p.h = 0
     }
-    opened
+    .Some(g)
 }
 /// The C host's settings for drawing without the graphics card.
 fn asked_for_plain() -> bool needs { Win } {
@@ -30,10 +61,9 @@ fn Host.put_gpu(h: Host, move g: Gpu, lost: bool) needs { std.Unsafe, Win } {
     if lost {
         g.close()
         if old != 0 { std.hot.box_put<Gpu>(old, move g); std.hot.box_drop<Gpu>(old) }
-        h.edit { mut s => s.gpu = 0; s.losses += 1 }
+        h.lost_gpu()
         return
     }
-    if g.sent > 100 && h.read().losses != 0 { h.edit { mut s => s.losses = 0 } }
     if old != 0 { std.hot.box_put<Gpu>(old, move g) }
     else {
         let at = std.hot.box_new<Gpu>(move g)
@@ -68,50 +98,57 @@ fn Host.present(h: Host, move f: Frame, runs: [ui.engine.TextRun], icons: [ui.en
     for i in runs { if text_run(i, bytes, f.clips, have) is .Some(r) { t.place(mut p, r, bytes[i.byte_off.to_u64()..i.byte_off.to_u64() + i.byte_len.to_u64()]) } }
     f.glyphs = in_order(move p.glyphs, move p.keys)
     f.clips = move p.clips
-    let drew = false
-    // A lost card is tried again, and in the end the processor draws.
-    for _ in 0..5u64 {
-        let (done, again) = h.draw(mut f, mut t, shown)
-        drew = done
-        if !again { break }
-    }
+    let drew = h.draw(mut f, mut t, shown)
     std.hot.box_restore<Text>(move lease, move t)
     if drew { (now() - from) / 1000 } else { 0 }
 }
 
-/// Draws once. Returns whether it worked, and whether to try again because the card was lost.
-fn Host.draw(h: Host, mut f: Frame, mut t: Text, shown: bool) -> (bool, bool) needs { std.Unsafe, Win } {
+fn Host.draw(h: Host, mut f: Frame, mut t: Text, shown: bool) -> bool needs { std.Unsafe, Win } {
     let s = h.read()
-    if shown && Win.minimized(s.window) != 0 { return (false, false) }
+    if shown && Win.minimized(s.window) != 0 { return false }
     let (w, tall) = h.pixel_size()
-    let .Some(g) = h.take_gpu() else {
-        let p = std.hot.box_take<Plain>(h.read().plain)
-        f.see = shown
-        let ok = p.render(f, t.atlas, w, tall)
-        if ok && shown { ok = h.show(p.at, w, tall) }
-        std.hot.box_put<Plain>(h.read().plain, move p)
-        return (ok, false)
+    if h.take_gpu(true) is .Some(g) {
+        let result = try h.draw_gpu(mut g, mut f, mut t, shown, w, tall)
+        h.put_gpu(move g, result.is_err())
+        if result is .Ok(drew) {
+            if drew && s.recovery.delay != 0 { h.edit { mut s => s.recovery.presented() } }
+            return drew
+        }
     }
+    let at = h.plain_box()
+    let p = std.hot.box_take<Plain>(at)
+    defer std.hot.box_put<Plain>(at, move p)
+    f.see = shown
+    p.render(f, t.atlas, w, tall) && (!shown || h.show(p.at, w, tall))
+}
+
+fn Host.draw_gpu(h: Host, mut g: Gpu, mut f: Frame, mut t: Text, shown: bool, w: u32, tall: u32) -> bool needs { std.Unsafe, Win } fails { Trouble } {
+    let s = h.read()
     // A new renderer has none of the atlas yet.
     if g.sent == 0 { t.from = 0; t.to = ATLAS }
     let rows = if t.from < t.to { Option<(u64, u64)>.Some((t.from, t.to)) } else { Option<(u64, u64)>.None }
     // The first frame goes to memory, to see whether anything behind the window shows. After that the window keeps to one way.
     f.see = shown && s.solid != .Yes
-    let state = try { if g.render(f, t.atlas, rows, shown && !f.see, w, tall)? { 1u64 } else { 0u64 } } catch { Trouble.Vulkan => 2u64 }
-    if state == 1 { t.from = ATLAS; t.to = 0 }
-    if state == 1 && f.see {
-        state = try { g.rest()?; 1u64 } catch { Trouble.Vulkan => 2u64 }
-        if state == 1 && s.solid is .Unknown {
+    if !g.render(f, t.atlas, rows, shown && !f.see, w, tall)? { return false }
+    t.from = ATLAS
+    t.to = 0
+    if f.see {
+        g.rest()?
+        if s.solid is .Unknown {
             if opaque(g.readback.at, w.to_u64() * tall.to_u64()) {
                 h.edit { mut s => s.solid = .Yes }
                 f.see = false
-                state = try { if g.render(f, t.atlas, .None, true, w, tall)? { 1u64 } else { 0u64 } } catch { Trouble.Vulkan => 2u64 }
+                if !g.render(f, t.atlas, .None, true, w, tall)? { return false }
             } else { h.edit { mut s => s.solid = .No } }
         }
-        if state == 1 && f.see && !h.show(g.readback.at, w, tall) { state = 0 }
+        if f.see { return h.show(g.readback.at, w, tall) }
     }
-    h.put_gpu(move g, state == 2)
-    (state == 1, state == 2)
+    // Once the swapchain takes over, WM_PAINT mustn't replay the last software frame.
+    if shown && s.canvas.at != 0 {
+        h.edit { mut s => s.canvas = Canvas {} }
+        s.canvas.drop()
+    }
+    true
 }
 
 /// The size of the drawing in pixels, wide then tall.
@@ -124,7 +161,7 @@ fn Host.pixel_size(h: Host) -> (u32, u32) needs { std.Unsafe, Win } {
 }
 fn Host.pixels(h: Host, mut out: [u8]) -> u64 needs { std.Unsafe, Win } {
     let s = h.read()
-    if s.plain != 0 {
+    if s.gpu == 0 && s.plain != 0 {
         let p = std.hot.box_take<Plain>(s.plain)
         let n = p.w * p.h * 4
         if n > out.len() { n = 0 }
@@ -134,7 +171,7 @@ fn Host.pixels(h: Host, mut out: [u8]) -> u64 needs { std.Unsafe, Win } {
     }
     if s.gpu == 0 { return 0 }
     let .Some(g) = h.take_gpu() else { return 0 }
-    let n = g.pixels(mut out) ?? 0
+    let n = g.pixels(mut out) ?? { h.put_gpu(move g, true); return 0 }
     h.put_gpu(move g, false)
     n
 }
@@ -160,40 +197,38 @@ fn Host.save(h: Host, path: str) -> bool needs { std.Unsafe, Win } {
 /// Stores a picture under `slot`, counting from 0, and returns whether it worked.
 fn Host.upload(h: Host, slot: u64, pixels: [u8], w: u64, tall: u64, rows: u64, format: u32) -> bool needs { std.Unsafe, Win } {
     if w == 0 || tall == 0 || w > BIGGEST.to_u64() || tall > BIGGEST.to_u64() || rows < w * 4 || pixels.len() < rows * (tall - 1) + w * 4 { return false }
-    let .Some(g) = h.take_gpu() else {
-        let p = std.hot.box_take<Plain>(h.read().plain)
-        p.upload(slot, pixels, w, tall, rows, format == BGRA)
-        std.hot.box_put<Plain>(h.read().plain, move p)
-        return true
+    if h.take_gpu() is .Some(g) {
+        let result = try g.upload(slot, pixels, w.to_u32(), tall.to_u32(), rows, format)
+        h.put_gpu(move g, result.is_err())
+        if result.is_err() { return false }
     }
-    let ok = try { g.upload(slot, pixels, w.to_u32(), tall.to_u32(), rows, format)?; true } catch { Trouble.Vulkan => false }
-    h.put_gpu(move g, !ok)
-    ok
+    let at = h.plain_box()
+    let p = std.hot.box_take<Plain>(at)
+    p.upload(slot, pixels, w, tall, rows, format == BGRA)
+    std.hot.box_put<Plain>(at, move p)
+    true
 }
-/// Stores a picture in the first free place. Returns its number, counting from 1.
-fn Host.free_picture(h: Host) -> u64 needs { std.Unsafe, Win } {
-    let at: u64 = 0
-    let .Some(g) = h.take_gpu() else {
-        let p = std.hot.box_take<Plain>(h.read().plain)
-        for i in 0..PICTURES { if at == 0 && p.pictures[i].w == 0 { at = i + 1 } }
-        std.hot.box_put<Plain>(h.read().plain, move p)
-        return at
-    }
-    for i in 0..PICTURES { if at == 0 && g.pictures[i].image == 0 { at = i + 1 } }
-    h.put_gpu(move g, false)
-    at
+/// The first free place, counting from 1. Reserved slots survive a lost card.
+fn Host.free_picture(h: Host) -> u64 needs { std.Unsafe } {
+    let at = h.read().plain
+    if at == 0 { return 1 }
+    let p = std.hot.box_take<Plain>(at)
+    defer std.hot.box_put<Plain>(at, move p)
+    for i in 0..PICTURES { if p.pictures[i].w == 0 { return i + 1 } }
+    0
 }
 fn Host.forget(h: Host, slot: u64) -> bool needs { std.Unsafe, Win } {
     let s = h.read()
+    if s.gpu != 0 {
+        let .Some(g) = h.take_gpu() else { return false }
+        // A lost device drops all its slots. Still remove this one from the next device.
+        let result = try g.forget(slot)
+        h.put_gpu(move g, result.is_err())
+    }
     if s.plain != 0 {
         let p = std.hot.box_take<Plain>(s.plain)
         p.pictures[slot] = Bitmap {}
         std.hot.box_put<Plain>(s.plain, move p)
-        return true
     }
-    if s.gpu == 0 { return true }
-    let .Some(g) = h.take_gpu() else { return false }
-    let ok = try { g.forget(slot)?; true } catch { Trouble.Vulkan => false }
-    h.put_gpu(move g, !ok)
-    ok
+    true
 }
