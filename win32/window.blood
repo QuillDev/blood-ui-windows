@@ -50,6 +50,14 @@ pub fn Window.open(title: str, width: u32, height: u32) -> Window needs { Win } 
     Window { instance, handle, queue }
 }
 
+/// Current drawable client size in pixels, including changes not yet drained by next().
+/// Minimized or destroyed windows have no target for a new frame.
+pub fn Window.size(win: Window) -> Option<(u32, u32)> {
+    std.hot.with_box<Queue, Option<(u32, u32)>>(win.queue) { q =>
+        if q.stopped || !valid_size(q.size[0], q.size[1]) { .None } else { .Some((q.size[0], q.size[1])) }
+    }
+}
+
 /// Re-read after a resize when drawing in points rather than physical pixels.
 pub fn Window.scale(win: Window) -> f32 needs { Win } { Win.window_dpi(win.handle).to_f32() / 96.0 }
 
