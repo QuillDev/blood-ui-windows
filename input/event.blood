@@ -20,3 +20,12 @@ pub enum Event {
     Key { code: u32, phase: Phase, state: u32, action: u32 }
     Text { scalar: u32 }
 }
+
+/// Native state bits on keys, pointer and scroll. Other events carry no state.
+/// On Windows a key's state is the message lParam, not a modifier mask.
+pub fn Event.native_state(e: Event) -> u32 {
+    match e {
+        .Key { state, .. } | .Pointer { state, .. } | .Scroll { state, .. } => state
+        _ => 0
+    }
+}

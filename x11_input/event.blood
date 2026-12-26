@@ -41,3 +41,13 @@ pub fn translate(e: x11.Input) -> input.Event {
         }
     }
 }
+
+/// X11 reports state just before the transition. Use conventional Mod1 for Alt
+/// and Mod4 for Super. Mod5 (often AltGr) is not an Alt shortcut.
+pub fn modifiers(e: input.Event) -> input.Modifiers {
+    let state = e.native_state()
+    input.Modifiers {
+        shift: state & 1 != 0, control: state & 4 != 0
+        alt: state & 8 != 0, meta: state & 64 != 0
+    }
+}

@@ -41,3 +41,12 @@ pub fn with_motion(e: android.Event, motion: android.Motion) -> input.Event {
         }
     }
 }
+
+/// Accept both combined and side-specific Android meta flags on keys and motion.
+pub fn modifiers(e: input.Event) -> input.Modifiers {
+    let state = e.native_state()
+    input.Modifiers {
+        shift: state & 0xc1 != 0, control: state & 0x7000 != 0
+        alt: state & 0x32 != 0, meta: state & 0x70000 != 0
+    }
+}

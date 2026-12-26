@@ -26,3 +26,13 @@ test "pointer crossings are hover changes, not button presses" {
         && id == 0 && phase == .Leave && x == -30.0 && y == -15.0
         && button == 0 && state == 0x101 && action == 8
 }
+
+test "shortcut modifiers survive dragging and scrolling without treating AltGr or locks as Alt" {
+    let typing = event(.Key { code: 24, down: true, state: 0x92 })
+    assert modifiers(typing) == input.Modifiers {}
+    assert modifiers(event(.Key { code: 24, down: true, state: 64 })) == input.Modifiers { meta: true }
+    let drag = event(.Motion { x: 20, y: 10, state: 0x104 })
+    assert modifiers(drag) == input.Modifiers { control: true }
+    let wheel = event(.Button { x: 0, y: 0, button: 4, down: true, state: 9 })
+    assert modifiers(wheel) == input.Modifiers { shift: true, alt: true }
+}
