@@ -19,6 +19,8 @@ pub extern service Xlib {
     @target(os: "linux") fn depth(d: u64, screen: i32) -> u32 = "XDefaultDepth";
     @target(os: "linux") fn gc(d: u64, screen: i32) -> u64 = "XDefaultGC";
     @target(os: "linux") fn image(d: u64, visual: u64, depth: u32, format: i32, offset: i32, data: u64, w: u32, h: u32, pad: i32, stride: i32) -> u64 = "XCreateImage";
+    // Borrowed pixels: clear XImage.data before calling XDestroyImage.
+    @target(os: "linux") fn image_pixels(d: u64, visual: u64, depth: u32, format: i32, offset: i32, @ptr data: [u32], w: u32, h: u32, pad: i32, stride: i32) -> u64 = "XCreateImage";
     @target(os: "linux") fn put(d: u64, window: u64, gc: u64, image: u64, x: i32, y: i32, to_x: i32, to_y: i32, w: u32, h: u32) -> i32 = "XPutImage";
     @target(os: "linux") fn drop_image(image: u64) -> i32 = "XDestroyImage";
     fn malloc(n: u64) -> u64 = "malloc";

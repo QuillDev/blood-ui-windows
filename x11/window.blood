@@ -6,7 +6,6 @@ pub linear struct Window {
     priv id: u64
     priv protocols: u64
     priv delete: u64
-    priv image: Image = Image {}
 }
 
 @derive(Copy)
@@ -35,14 +34,12 @@ pub fn Window.open(title: std.ffi.CStr, w: u32, h: u32) -> Window needs { Xlib }
 }
 
 pub fn Window.close(move win: Window) needs { Xlib } {
-    let Window { display, id: _, protocols: _, delete: _, image } = win
-    if image.handle != 0 { let _ = Xlib.drop_image(image.handle) }
+    let Window { display, id: _, protocols: _, delete: _ } = win
     // XCloseDisplay destroys the window too, unless the server already did.
     let _ = Xlib.close(display)
 }
 
-@derive(Copy)
-struct Image { handle: u64 = 0, data: u64 = 0, width: u32 = 0, height: u32 = 0 }
+priv fn keep(_pixels: [u32]) {}
 
 /// XImage from byte_order (after width, height, xoffset, format and data) through blue_mask.
 @repr(C) @derive(Copy)
@@ -56,23 +53,18 @@ pub fn Window.present(mut win: Window, pixels: [u32], w: u32, h: u32) -> bool ne
     if !valid_size(w, h) || pixels.len() != w.to_u64() * h.to_u64() { return false }
     let d = win.display
     let screen = Xlib.screen(d)
-    let bytes = pixels.len() * 4
-    if win.image.width != w || win.image.height != h {
-        // XDestroyImage frees its data. Never give it the caller's borrowed slice.
-        let data = Xlib.malloc(bytes)
-        if data == 0 { return false }
-        let handle = Xlib.image(d, Xlib.visual(d, screen), 24, 2, 0, data, w, h, 32, 0)
-        if handle == 0 { Xlib.free(data); return false }
-        let fmt = std.ffi.Ptr.from_raw<Format>(handle + 24).read()
-        if fmt.order != 0 || fmt.bits != 32 || fmt.stride != w.to_i32() * 4 || fmt.red != 0xff0000 || fmt.green != 0xff00 || fmt.blue != 0xff {
-            let _ = Xlib.drop_image(handle)
-            return false
-        }
-        if win.image.handle != 0 { let _ = Xlib.drop_image(win.image.handle) }
-        win.image = Image { handle, data, width: w, height: h }
+    // XPutImage copies the data before returning. Detach our borrowed pixels before
+    // destroying the XImage, or XDestroyImage would try to free the caller's buffer.
+    defer keep(pixels)
+    let image = Xlib.image_pixels(d, Xlib.visual(d, screen), 24, 2, 0, pixels, w, h, 32, 0)
+    if image == 0 { return false }
+    defer {
+        std.ffi.MutPtr.from_raw<u64>(image + 16).write(0)
+        let _ = Xlib.drop_image(image)
     }
-    let _ = Xlib.copy(win.image.data, pixels, bytes)
-    let _ = Xlib.put(d, win.id, Xlib.gc(d, screen), win.image.handle, 0, 0, 0, 0, w, h)
+    let fmt = std.ffi.Ptr.from_raw<Format>(image + 24).read()
+    if fmt.order != 0 || fmt.bits != 32 || fmt.stride != w.to_i32() * 4 || fmt.red != 0xff0000 || fmt.green != 0xff00 || fmt.blue != 0xff { return false }
+    let _ = Xlib.put(d, win.id, Xlib.gc(d, screen), image, 0, 0, 0, 0, w, h)
     let _ = Xlib.flush(d)
     true
 }
