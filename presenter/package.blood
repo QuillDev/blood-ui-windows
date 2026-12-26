@@ -1,0 +1,7 @@
+/// Share one frame and one set of textures across driver loss and recovery.
+Package {
+    name: "presenter"
+    version: "0.1.0"
+    ffi: Ffi {}
+    deps: [Dep { name: "paint" }, Dep { name: "vulkan", allow_ffi: true }, Dep { name: "recovery" }]
+}

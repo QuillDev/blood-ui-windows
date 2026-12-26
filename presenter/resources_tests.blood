@@ -1,0 +1,19 @@
+namespace presenter
+
+test "CPU replay uses the last valid picture and respects removal during an outage" {
+    let r = Resources.new()
+    let p = paint.Surface.new()
+    let f = vulkan.Frame.new(1, 1, 1.0)
+    let pixel = std.simd.f32x4.from_array([0.0, 0.0, 1.0, 1.0])
+    assert f.image(paint.Image { rect: pixel, uv: pixel }, 7, paint.Clip {})
+    assert r.upload(7, paint.Bitmap { w: 1, h: 1, px: [255, 0, 0, 255] })
+    assert r.draw(f, mut p, 1, 1)
+    assert p.pixels()[0] == 0xffff_0000
+    assert r.upload(7, paint.Bitmap { w: 1, h: 1, px: [0, 0, 255, 255] })
+    assert !r.upload(7, paint.Bitmap { w: 2, h: 1, px: [0, 0, 0, 255] })
+    assert r.draw(f, mut p, 1, 1)
+    assert p.pixels()[0] == 0xff00_00ff
+    assert r.forget(7)
+    assert r.draw(f, mut p, 1, 1)
+    assert p.pixels()[0] == 0
+}
