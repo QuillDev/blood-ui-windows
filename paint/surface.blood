@@ -714,6 +714,7 @@ pub fn Surface.image(mut p: Surface, m: Image, b: Bitmap, clip: Clip) {
     let (x, y) = cut.narrow(v, image_span(r[0], r[2], v.kx, p.w), image_span(r[1], r[3], v.ky, p.h), p)
     let wide = b.w.to_f32()
     let tall = b.h.to_f32()
+    let plain = tint == [1.0, 1.0, 1.0, 1.0]
     for j in y.0..y.1 {
         let py = (j.to_f32() + 0.5) / v.ky
         let ty = std.f32.clamp((uv[1] + (uv[3] - uv[1]) * (py - r[1]) / r[3]) * tall - 0.5, 0.0, tall - 1.0)
@@ -728,6 +729,14 @@ pub fn Surface.image(mut p: Surface, m: Image, b: Bitmap, clip: Clip) {
             let x0 = tx.to_u64()
             let x1 = std.num.min(x0 + 1, b.w - 1)
             let fx = tx - x0.to_f32()
+            // A fully covered opaque texel needs neither filtering nor a color conversion.
+            if plain && fx == 0.0 && fy == 0.0 && k == 1.0 {
+                let at = (y0 * b.w + x0) * 4
+                if b.px[at + 3] == 255 {
+                    p.pixels[j * p.w + i] = 0xff00_0000 | (b.px[at].to_u32() << 16) | (b.px[at + 1].to_u32() << 8) | b.px[at + 2].to_u32()
+                    continue
+                }
+            }
             let c = [0.0f32, 0.0, 0.0, 0.0]
             for n in 0..4u64 {
                 let q = [b.px[(y0 * b.w + x0) * 4 + n], b.px[(y0 * b.w + x1) * 4 + n], b.px[(y1 * b.w + x0) * 4 + n], b.px[(y1 * b.w + x1) * 4 + n]]
