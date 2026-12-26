@@ -1,0 +1,83 @@
+namespace appkit
+
+@repr(transparent) @derive(Copy)
+priv struct Object { priv raw: u64 }
+
+@repr(C) @derive(Copy)
+priv struct Point { x: f64, y: f64 }
+
+@repr(C) @derive(Copy)
+priv struct Rect { x: f64 = 0.0, y: f64 = 0.0, width: f64, height: f64 }
+
+pub extern service AppKit {
+    @target(os: "macos") priv fn main_thread() -> i32 = "pthread_main_np";
+    priv fn pool() -> u64 = "objc_autoreleasePoolPush";
+    priv fn drain(pool: u64) = "objc_autoreleasePoolPop";
+    priv fn release(object: Object) = "objc_release";
+    @objc("alloc") priv fn alloc(cls: Object) -> Option<Object>;
+    @objc("new") priv fn make(cls: Object) -> Option<Object>;
+    @c_symbol("NSApp") priv fn current() -> std.ffi.Ptr<u64>;
+    @objc_class("NSApplication") priv fn application() -> Object;
+    @objc("sharedApplication") priv fn shared(cls: Object) -> Object;
+    @objc("setActivationPolicy:") priv fn policy(app: Object, policy: i64) -> u8;
+    @objc("finishLaunching") priv fn launch(app: Object);
+    @objc("activate") priv fn activate(app: Object);
+    @objc("updateWindows") priv fn update(app: Object);
+    @objc_class("NSDate") priv fn date() -> Object;
+    @objc("distantPast") priv fn past(cls: Object) -> Object;
+    @objc("dateWithTimeIntervalSinceNow:") priv fn after(cls: Object, seconds: f64) -> Object;
+    @c_symbol("NSDefaultRunLoopMode") priv fn mode() -> std.ffi.Ptr<Object>;
+    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") priv fn next(app: Object, mask: u64, until: Object, mode: Object, dequeue: u8) -> Option<Object>;
+    @objc("sendEvent:") priv fn send(app: Object, event: Object);
+
+    @objc_class("NSScreen") priv fn screen() -> Object;
+    @objc("mainScreen") priv fn main_screen(cls: Object) -> Option<Object>;
+    @objc("convertRectFromBacking:") priv fn points(screen: Object, move rect: Rect) -> Rect;
+    @objc_class("NSWindow") priv fn window() -> Object;
+    @objc("initWithContentRect:styleMask:backing:defer:screen:") priv fn init_window(window: Object, move rect: Rect, style: u64, backing: u64, delayed: u8, screen: Object) -> Option<Object>;
+    @objc("setReleasedWhenClosed:") priv fn auto_release(window: Object, enabled: u8);
+    @objc("setContentView:") priv fn set_view(window: Object, view: Object);
+    @objc("setTitle:") priv fn title(window: Object, text: Object);
+    @objc("setAcceptsMouseMovedEvents:") priv fn mouse_moves(window: Object, enabled: u8);
+    @objc("center") priv fn center(window: Object);
+    @objc("makeKeyAndOrderFront:") priv fn show(window: Object, sender: u64);
+    @objc("isKeyWindow") priv fn focused(window: Object) -> u8;
+    @objc("isVisible") priv fn visible(window: Object) -> u8;
+    @objc("isMiniaturized") priv fn minimized(window: Object) -> u8;
+    @objc("backingScaleFactor") priv fn scale(window: Object) -> f64;
+    @objc("close") priv fn close(window: Object);
+
+    @objc_class("NSNotificationCenter") priv fn notifications() -> Object;
+    @objc("defaultCenter") priv fn default_center(cls: Object) -> Object;
+    @objc_class("NSMutableArray") priv fn array() -> Object;
+    @c_symbol("NSWindowWillCloseNotification") priv fn closing() -> std.ffi.Ptr<Object>;
+    priv fn selector(name: std.ffi.CStr) -> u64 = "sel_registerName";
+    @objc("addObserver:selector:name:object:") priv fn watch(center: Object, observer: Object, selector: u64, name: Object, window: Object);
+    @objc("removeObserver:") priv fn unwatch(center: Object, observer: Object);
+    @objc("count") priv fn count(array: Object) -> u64;
+
+    @objc_class("NSView") priv fn view() -> Object;
+    @objc("initWithFrame:") priv fn init_view(view: Object, move frame: Rect) -> Option<Object>;
+    @objc_class("CAMetalLayer") priv fn metal_layer() -> Object;
+    @objc("setLayer:") priv fn set_layer(view: Object, layer: Object);
+    @objc("setWantsLayer:") priv fn wants_layer(view: Object, enabled: u8);
+    @objc("setContentsScale:") priv fn set_scale(layer: Object, scale: f64);
+    @objc("bounds") priv fn bounds(view: Object) -> Rect;
+    @objc("convertRectToBacking:") priv fn backing(view: Object, move rect: Rect) -> Rect;
+    @objc("convertPoint:fromView:") priv fn local(view: Object, move point: Point, source: u64) -> Point;
+    @objc("convertPointToBacking:") priv fn pixel(view: Object, move point: Point) -> Point;
+
+    @objc("type") priv fn kind(event: Object) -> u64;
+    @objc("window") priv fn target(event: Object) -> Option<Object>;
+    @objc("modifierFlags") priv fn flags(event: Object) -> u64;
+    @objc("locationInWindow") priv fn location(event: Object) -> Point;
+    @objc("buttonNumber") priv fn button(event: Object) -> i64;
+    @objc("deltaX") priv fn dx(event: Object) -> f64;
+    @objc("deltaY") priv fn dy(event: Object) -> f64;
+    @objc("keyCode") priv fn key(event: Object) -> u16;
+    @objc("characters") priv fn characters(event: Object) -> Option<Object>;
+    @objc_class("NSString") priv fn string() -> Object;
+    @objc("stringWithCharacters:length:") priv fn text(cls: Object, @ptr units: [u16], length: u64) -> Object;
+    @objc("length") priv fn length(text: Object) -> u64;
+    @objc("characterAtIndex:") priv fn unit(text: Object, index: u64) -> u16;
+}

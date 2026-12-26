@@ -14,6 +14,7 @@ Workspace {
         "win32_vulkan",
         "x11_text",
         "metal",
+        "appkit",
     ]
     toolchain: "0.0.23"
 }

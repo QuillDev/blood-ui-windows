@@ -1,0 +1,28 @@
+/// One main-thread macOS window with a dedicated Metal drawable.
+Package {
+    name: "appkit"
+    version: "0.1.0"
+    deps: [Dep { name: "input" }, Dep { name: "metal", allow_ffi: true }]
+    ffi: Ffi {
+        macos: Link { libs: ["objc"], frameworks: ["AppKit", "Foundation", "QuartzCore", "Metal"] }
+        symbols: [
+            "pthread_main_np", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "objc_release"
+            "alloc", "new", "NSApplication", "sharedApplication", "NSApp"
+            "setActivationPolicy:", "finishLaunching", "activate", "updateWindows"
+            "NSDate", "distantPast", "dateWithTimeIntervalSinceNow:", "NSDefaultRunLoopMode"
+            "NSScreen", "mainScreen", "convertRectFromBacking:"
+            "nextEventMatchingMask:untilDate:inMode:dequeue:", "sendEvent:", "NSWindow", "initWithContentRect:styleMask:backing:defer:screen:"
+            "setReleasedWhenClosed:", "setContentView:", "setTitle:", "setAcceptsMouseMovedEvents:"
+            "center", "makeKeyAndOrderFront:", "isKeyWindow", "isVisible"
+            "isMiniaturized", "backingScaleFactor", "close", "NSNotificationCenter"
+            "defaultCenter", "NSMutableArray", "NSWindowWillCloseNotification", "sel_registerName"
+            "addObserver:selector:name:object:", "removeObserver:", "count", "NSView"
+            "initWithFrame:", "CAMetalLayer", "setLayer:", "setWantsLayer:"
+            "setContentsScale:", "bounds", "convertRectToBacking:", "convertPoint:fromView:"
+            "convertPointToBacking:", "type", "window", "modifierFlags"
+            "locationInWindow", "buttonNumber", "deltaX", "deltaY"
+            "keyCode", "characters", "NSString", "stringWithCharacters:length:"
+            "length", "characterAtIndex:"
+        ]
+    }
+}
