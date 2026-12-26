@@ -1,0 +1,22 @@
+namespace x11
+
+test "releasing a drag outside the window keeps negative coordinates and the button mask" {
+    let release: [u64; 24] = [0; 24]
+    release[0] = 5
+    release[8] = 0xffff_fff4_ffff_ffec
+    release[10] = 0x0000_0001_0000_0100
+    assert decode(release, 30, 31) == .Some(.Button { x: -20, y: -12, button: 1, down: false, state: 256 })
+}
+
+test "only a 32-bit WM_DELETE_WINDOW request on WM_PROTOCOLS asks to close" {
+    let message: [u64; 24] = [0; 24]
+    message[0] = 33
+    message[5] = 30
+    message[6] = 32
+    message[7] = 31
+    assert decode(message, 30, 31) == .Some(.Close)
+    assert decode(message, 29, 31) == .None
+    assert decode(message, 30, 32) == .None
+    message[6] = 8
+    assert decode(message, 30, 31) == .None
+}

@@ -1,0 +1,34 @@
+namespace x11
+
+// Key and button press/release, pointer motion, exposure, structure and focus.
+const EVENTS: u64 = 1 | 2 | 4 | 8 | (1 << 6) | (1 << 15) | (1 << 17) | (1 << 21)
+
+/// Pointer coordinates are relative to the client in physical pixels. Codes, button
+/// numbers (including wheel buttons 4-7) and modifier masks are native X11 values.
+@derive(Copy, Eq, Show)
+pub enum Event {
+    Redraw
+    Resize { width: u32, height: u32 }
+    Focus { active: bool }
+    Motion { x: i32, y: i32, state: u32 }
+    Button { x: i32, y: i32, button: u32, down: bool, state: u32 }
+    Key { code: u32, down: bool, state: u32 }
+    Close
+}
+
+/// XEvent is a union padded to 24 longs. Input events share the same prefix
+/// through state. On little-endian LP64 each pair of ints occupies one long.
+fn decode(e: [u64; 24], protocols: u64, delete: u64) -> Option<Event> {
+    let kind = e[0].to_u32()
+    match kind {
+        2 | 3 => .Some(.Key { code: (e[10] >> 32).to_u32(), down: kind == 2, state: e[10].to_u32() })
+        4 | 5 => .Some(.Button { x: e[8].to_i32(), y: (e[8] >> 32).to_i32(), button: (e[10] >> 32).to_u32(), down: kind == 4, state: e[10].to_u32() })
+        6 => .Some(.Motion { x: e[8].to_i32(), y: (e[8] >> 32).to_i32(), state: e[10].to_u32() })
+        9 | 10 => .Some(.Focus { active: kind == 9 })
+        12 => .Some(.Redraw)
+        17 => .Some(.Close)
+        22 => .Some(.Resize { width: e[7].to_u32(), height: (e[7] >> 32).to_u32() })
+        33 => if e[5] == protocols && e[6].to_u32() == 32 && e[7] == delete { .Some(.Close) } else { .None }
+        _ => .None
+    }
+}

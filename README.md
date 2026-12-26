@@ -46,7 +46,35 @@ if surface.begin(256, 160, (128, 80), 2.0, 0xff181828) {
 
 Call `begin` for each frame with its pixel size, size in points, scale and background. It clears the drawing on success and leaves the last frame intact on invalid dimensions or scale. The background and output use `0xAARRGGBB`, top row first. Draw quads, triangles, strokes, images and glyph masks in the order you want them layered. The caller supplies shaped glyphs, handles input and presents the pixels.
 
-## What works
+## Open a Linux window
+
+For a framework-independent window, list `x11` in the workspace and add `Dep { name: "x11", allow_ffi: true }`. This uses libX11 directly, not the example kit. Build on 64-bit Linux with the X11 development library. Use `provide { std.Unsafe } { provide { x11.Xlib } { run() } }` from a local FFI-enabled entry point.
+
+```blood
+fn run() needs { x11.Xlib, std.Unsafe } {
+    let win = x11.Window.open(c"Example", 256, 160) ?? return
+    defer x11.Window.close(move win)
+    let surface = paint.Surface.new()
+    let w = 256u32
+    let h = 160u32
+    loop {
+        let .Some(event) = win.next(true) else { break }
+        match event {
+            .Close => break
+            .Resize { width, height } => { w = width; h = height }
+            .Redraw => ()
+            _ => continue
+        }
+        if !surface.begin(w, h, (w, h), 1.0, 0xff181828) { break }
+        // Draw the frame here.
+        if !win.present(surface.pixels(), w, h) { break }
+    }
+}
+```
+
+`next(false)` polls instead of blocking. Events include focus, motion, raw button and key transitions. Pixels go to a 24-bit X11 display with 32-bit little-endian RGB storage. This is an opaque CPU path, not a full desktop shell: no text composition, clipboard, native Wayland or Linux GPU support yet.
+
+## What works on Windows
 
 Client-drawn frames support native move, resize, minimize, maximize and restore. `WM_DROPFILES` supplies escaped file URLs at drop time. Mouse input includes right and middle buttons, leave events and precise wheel deltas.
 
