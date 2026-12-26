@@ -1,0 +1,17 @@
+/// Optional X11 text input using the desktop's keyboard layout and Compose tables.
+Package {
+    name: "x11_text"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "input" }
+        Dep { name: "x11", allow_ffi: true }
+        Dep { name: "x11_input" }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "XkbLookupKeySym", "xkb_keysym_to_utf32", "xkb_context_new", "xkb_context_unref"
+            "xkb_compose_table_new_from_locale", "xkb_compose_table_unref", "xkb_compose_state_*"
+        ]
+        linux: Link { libs: ["X11", "xkbcommon"] }
+    }
+}
