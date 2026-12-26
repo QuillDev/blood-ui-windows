@@ -1,0 +1,50 @@
+namespace appkit
+
+/// Map NSEvent.keyCode (HIToolbox virtual keys), not the typed character.
+pub fn key(e: input.Event) -> Option<input.Key> {
+    let .Key { code, .. } = e else { return .None }
+    match code {
+        0x24 | 0x4c => .Some(.Enter)
+        0x30 => .Some(.Tab)
+        0x31 => .Some(.Space)
+        0x33 => .Some(.Backspace)
+        0x35 => .Some(.Escape)
+        0x73 => .Some(.Home)
+        0x74 => .Some(.PageUp)
+        0x75 => .Some(.Delete)
+        0x77 => .Some(.End)
+        0x79 => .Some(.PageDown)
+        0x7b => .Some(.Left)
+        0x7c => .Some(.Right)
+        0x7d => .Some(.Down)
+        0x7e => .Some(.Up)
+        _ => {
+            let keys: [u32; 20] = [0x7a, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6d,
+                0x67, 0x6f, 0x69, 0x6b, 0x71, 0x6a, 0x40, 0x4f, 0x50, 0x5a]
+            for i in 0..keys.len() {
+                if code == keys[i] { return .Some(.Function(i.to_u32() + 1)) }
+            }
+            .None
+        }
+    }
+}
+
+/// Physical ANSI shortcut positions, independent of layout, shift and phase.
+/// Read Text instead for the characters produced by the current keyboard.
+pub fn shortcut(e: input.Event) -> Option<u32> {
+    let .Key { code, .. } = e else { return .None }
+    // kVK_ANSI_* in key-code order. Spaces are holes or punctuation.
+    let keys = "asdfhgzxcv bqweryt123465 97 80 ou ip lj k    nm"
+    if code.to_u64() >= keys.len() { return .None }
+    let c = keys.byte(code.to_u64())
+    if c == 32 { .None } else { .Some(c.to_u32()) }
+}
+
+/// NSEventModifierFlags: Option is Alt and Command is Meta.
+pub fn modifiers(e: input.Event) -> input.Modifiers {
+    let state = e.native_state()
+    input.Modifiers {
+        shift: state & 0x2_0000 != 0, control: state & 0x4_0000 != 0
+        alt: state & 0x8_0000 != 0, meta: state & 0x10_0000 != 0
+    }
+}

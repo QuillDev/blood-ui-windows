@@ -1,0 +1,160 @@
+namespace appkit
+
+@derive(Copy)
+pub struct Unavailable {}
+
+/// Standalone macOS app. Owns the application event pump and a single window.
+/// Open once from main, before initializing NSApplication. Keep all calls there.
+pub linear struct Window {
+    priv app: Object
+    priv mode: Object
+    priv handle: Object
+    priv view: Object
+    priv layer: Object
+    priv closed: Object
+    priv presenter: metal.Presenter
+    priv queue: Input = Input {}
+    priv stopped: bool = false
+}
+
+priv fn notifications() -> Object needs { AppKit } {
+    AppKit.default_center(AppKit.notifications())
+}
+
+/// Request physical client pixels. Read size() or Resize for the actual backing
+/// size after AppKit applies window constraints and display rounding.
+pub fn Window.open(title: str, width: u32, height: u32) -> Window needs { std.Unsafe, AppKit, metal.Metal } fails { Unavailable } {
+    if width == 0 || height == 0 || width > 16_384 || height > 16_384 { fail Unavailable {} }
+    if AppKit.main_thread() != 1 || AppKit.current().read() != 0 { fail Unavailable {} }
+    let pool = AppKit.pool()
+    defer AppKit.drain(pool)
+    let app = AppKit.shared(AppKit.application())
+    if AppKit.policy(app, 0) == 0 { fail Unavailable {} }
+    AppKit.launch(app)
+
+    let screen = AppKit.main_screen(AppKit.screen()) ?? fail Unavailable {}
+    let points = AppKit.points(screen, Rect { width: width.to_f64(), height: height.to_f64() })
+    let rect = Rect { width: points.width, height: points.height }
+    let allocated = AppKit.alloc(AppKit.window()) ?? fail Unavailable {}
+    // Titled, closable, miniaturizable, resizable, buffered.
+    let handle = AppKit.init_window(allocated, rect, 15, 2, 0, screen) ?? fail Unavailable {}
+    AppKit.auto_release(handle, 0)
+    errdefer { AppKit.close(handle); AppKit.release(handle) }
+    let units = std.utf16.utf8_to_utf16(if title.is_empty() { "Blood UI" } else { title })
+    AppKit.title(handle, AppKit.text(AppKit.string(), units, units.len()))
+    AppKit.mouse_moves(handle, 1)
+
+    let raw_view = AppKit.alloc(AppKit.view()) ?? fail Unavailable {}
+    let view = AppKit.init_view(raw_view, rect) ?? fail Unavailable {}
+    errdefer AppKit.release(view)
+    let layer = AppKit.make(AppKit.metal_layer()) ?? fail Unavailable {}
+    defer AppKit.release(layer)
+    // Host a layer rather than asking AppKit to draw a backing layer. The view
+    // owns the layer. Keep a separate view reference until the pump stops.
+    AppKit.set_layer(view, layer)
+    AppKit.wants_layer(view, 1)
+    AppKit.set_view(handle, view)
+    AppKit.center(handle)
+
+    // Observe only this window. A one-element inbox distinguishes a real close
+    // from hiding, switching Spaces or minimizing, without a native callback.
+    let closed = AppKit.make(AppKit.array()) ?? fail Unavailable {}
+    errdefer AppKit.release(closed)
+    let presenter = metal.Presenter.open(layer.raw) ?? fail Unavailable {}
+    AppKit.watch(notifications(), closed, AppKit.selector(c"addObject:"), AppKit.closing().read(), handle)
+    AppKit.show(handle, 0)
+    AppKit.activate(app)
+    let win = Window { app, mode: AppKit.mode().read(), handle, view, layer, closed, presenter: move presenter }
+    win.refresh()
+    move win
+}
+
+pub fn Window.close(move win: Window) needs { AppKit, metal.Metal } {
+    let Window { handle, view, closed, presenter, .. } = win
+    let pool = AppKit.pool()
+    defer AppKit.drain(pool)
+    AppKit.unwatch(notifications(), closed)
+    metal.Presenter.close(move presenter)
+    if AppKit.count(closed) == 0 { AppKit.close(handle) }
+    AppKit.release(view)
+    AppKit.release(closed)
+    AppKit.release(handle)
+}
+
+pub fn Window.size(win: Window) -> Option<(u32, u32)> { win.queue.size }
+pub fn Window.scale(win: Window) -> f32 { win.queue.scale.to_f32() }
+
+/// Reject stale sizes, hidden windows and frames submitted after Close.
+pub fn Window.present(mut win: Window, pixels: [u32], width: u32, height: u32) -> bool needs { metal.Metal } {
+    let .Some((w, h)) = win.size() else { return false }
+    width == w && height == h && win.presenter.present(pixels, w, h)
+}
+
+priv fn Window.bounds(win: Window) -> Rect needs { AppKit } {
+    AppKit.backing(win.view, AppKit.bounds(win.view))
+}
+
+priv fn Window.refresh(mut win: Window) needs { AppKit } {
+    if AppKit.count(win.closed) != 0 {
+        win.stopped = true
+        win.queue.size = .None
+        win.queue.events.push_back(.Close)
+        return
+    }
+    let scale = AppKit.scale(win.handle)
+    if scale != win.queue.scale { AppKit.set_scale(win.layer, scale) }
+    let visible = AppKit.visible(win.handle) != 0 && AppKit.minimized(win.handle) == 0
+    let bounds = if visible { win.bounds() } else { Rect { width: 0.0, height: 0.0 } }
+    win.queue.update(bounds, scale, AppKit.focused(win.handle) != 0)
+}
+
+priv fn characters(event: Object) -> Vec<u16> needs { AppKit } {
+    let text = AppKit.characters(event) ?? return []
+    let units: Vec<u16> = []
+    for i in 0..AppKit.length(text) { units.push(AppKit.unit(text, i)) }
+    move units
+}
+
+/// The event and its NSString are borrowed only until the current pool drains.
+priv fn Window.dispatch(mut win: Window, event: Object) needs { AppKit } {
+    if AppKit.target(event) is .Some(target) && target.raw == win.handle.raw {
+        let kind = AppKit.kind(event).to_u32()
+        let state = (AppKit.flags(event) & 0xffff_ffff).to_u32()
+        match kind {
+            10 | 11 | 12 => {
+                let units = if kind == 10 { characters(event) } else { [] }
+                win.queue.key(kind, AppKit.key(event).to_u32(), state, units)
+                // The client owns keys. A plain NSView would beep on keyDown.
+                if kind != 12 { return }
+            }
+            1 | 2 | 3 | 4 | 5 | 6 | 7 | 22 | 25 | 26 | 27 => {
+                let point = AppKit.pixel(win.view, AppKit.local(win.view, AppKit.location(event), 0))
+                let button: u32 = if kind == 5 || kind == 22 { 0 } else { AppKit.button(event).to_u32() }
+                let dx = if kind == 22 { AppKit.dx(event) } else { 0.0 }
+                let dy = if kind == 22 { AppKit.dy(event) } else { 0.0 }
+                let bounds = win.bounds()
+                win.queue.pointer(bounds, point, kind, state, button, dx, dy)
+            }
+            _ => ()
+        }
+    }
+    AppKit.send(win.app, event)
+}
+
+/// Pumps AppKit, including title-bar controls. Text is NSEvent.characters, not
+/// an IME session. With wait=false, None means the queue is empty or closed.
+pub fn Window.next(mut win: Window, wait: bool) -> Option<input.Event> needs { AppKit } {
+    loop {
+        if win.queue.events.pop_front() is .Some(event) { return .Some(event) }
+        if win.stopped { return .None }
+        let pool = AppKit.pool()
+        defer AppKit.drain(pool)
+        // Recheck window state even if a run-loop source runs without an NSEvent.
+        let until = if wait { AppKit.after(AppKit.date(), 0.1) } else { AppKit.past(AppKit.date()) }
+        let event = AppKit.next(win.app, std.u64.MAX, until, win.mode, 1)
+        if event is .Some(e) { win.dispatch(e) }
+        AppKit.update(win.app)
+        win.refresh()
+        if !wait && event.is_none() { return win.queue.events.pop_front() }
+    }
+}

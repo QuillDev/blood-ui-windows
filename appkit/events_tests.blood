@@ -1,0 +1,53 @@
+namespace appkit
+
+test "only client drags report movement and release beyond the content edges" {
+    let q = Input {}
+    let bounds = Rect { x: 0.5, y: 1.0, width: 800.0, height: 480.0 }
+    let title = Point { x: 20.5, y: 498.0 }
+    let inside = Point { x: 37.0, y: 425.0 }
+    q.pointer(bounds, title, 1, 0, 0, 0.0, 0.0)
+    q.pointer(bounds, inside, 6, 0, 0, 0.0, 0.0)
+    q.pointer(bounds, inside, 2, 0, 0, 0.0, 0.0)
+    assert q.events.is_empty()
+    q.pointer(bounds, inside, 1, 0x20000, 0, 0.0, 0.0)
+    q.pointer(bounds, title, 6, 0, 0, 0.0, 0.0)
+    q.pointer(bounds, title, 2, 0, 0, 0.0, 0.0)
+    assert q.events.pop_front() is .Some(.Pointer { phase, x, y, state, .. }) && phase == .Down && x == 36.5 && y == 56.0 && state == 0x20000
+    assert q.events.pop_front() is .Some(.Pointer { phase, y, .. }) && phase == .Move && y == -17.0
+    assert q.events.pop_front() is .Some(.Pointer { phase, y, .. }) && phase == .Up && y == -17.0
+}
+
+test "key presses keep both scalars of a composed string but shortcuts and arrows never type" {
+    let q = Input {}
+    q.key(10, 0, 0, [0xd83d, 0xdc69, 0xd83c, 0xdffd])
+    q.key(10, 8, 0x100000, [99])
+    q.key(10, 0x7b, 0, [0xf702])
+    assert q.events.pop_front() is .Some(.Key { code, phase, .. }) && code == 0 && phase == .Down
+    assert q.events.pop_front() is .Some(.Text { scalar }) && scalar == 0x1f469
+    assert q.events.pop_front() is .Some(.Text { scalar }) && scalar == 0x1f3fd
+    let .Some(chord) = q.events.pop_front() else { assert false; return }
+    assert modifiers(chord) == input.Modifiers { meta: true }
+    assert shortcut(chord) == .Some(99)
+    assert q.events.pop_front() is .Some(event) && key(event) is .Some(.Left)
+    assert q.events.is_empty()
+}
+
+test "restoring the same pixel size and switching scale both request fresh frames" {
+    let q = Input {}
+    let bounds = Rect { width: 800.0, height: 480.0 }
+    q.update(bounds, 1.0, true)
+    assert q.events.pop_front() is .Some(.Focus { active }) && active
+    assert q.events.pop_front() is .Some(.Resize { width, height }) && width == 800 && height == 480
+    assert q.events.pop_front() is .Some(.Redraw)
+    q.update(bounds, 1.0, true)
+    assert q.events.is_empty()
+    q.update(Rect { width: 0.0, height: 0.0 }, 1.0, false)
+    assert q.events.pop_front() is .Some(.Focus { active }) && !active
+    assert q.size.is_none() && q.events.is_empty()
+    q.update(bounds, 1.0, false)
+    assert q.events.pop_front() is .Some(.Resize { width, height }) && width == 800 && height == 480
+    assert q.events.pop_front() is .Some(.Redraw)
+    q.update(bounds, 2.0, false)
+    assert q.events.pop_front() is .Some(.Resize { .. })
+    assert q.events.pop_front() is .Some(.Redraw)
+}
