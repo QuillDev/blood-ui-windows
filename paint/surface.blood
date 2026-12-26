@@ -77,14 +77,17 @@ fn Surface.clear(mut p: Surface, i: u64, k: f32) {
     let m = 1.0 - sat(k)
     p.pixels[i] = p.byte(p.light(d) * m) | (p.byte(p.light(d >> 8) * m) << 8) | (p.byte(p.light(d >> 16) * m) << 16) | (unit((d >> 24).to_f32() / 255.0 * m) << 24)
 }
+fn Surface.fill(mut p: Surface, x: (u64, u64), y: (u64, u64), v: u32) {
+    for j in y.0..y.1 {
+        let start = j * p.w
+        let row = p.pixels.slice_mut(start + x.0, start + x.1)
+        for pixel in mut row { pixel = v }
+    }
+}
 /// Lays one colour over a box of pixels. Each byte can only turn into one other, so a big box looks them up.
 fn Surface.wash(mut p: Surface, x: (u64, u64), y: (u64, u64), c: [f32; 4]) {
     if x.0 >= x.1 || y.0 >= y.1 || c[3] <= 0.0005 { return }
-    if c[3] >= 1.0 {
-        let v = solid(p, c)
-        for j in y.0..y.1 { for i in x.0..x.1 { p.pixels[j * p.w + i] = v } }
-        return
-    }
+    if c[3] >= 1.0 { p.fill(x, y, solid(p, c)); return }
     if (x.1 - x.0) * (y.1 - y.0) < 400 {
         for j in y.0..y.1 { for i in x.0..x.1 { p.lay(j * p.w + i, c) } }
         return
@@ -191,20 +194,33 @@ fn box_edge(x: f32, y: f32, hx: f32, hy: f32, r: f32, squircle: bool) -> f32 {
     out + small(big(qx, qy), 0.0) - rad
 }
 fn fract(v: f32) -> f32 { v - std.f32.floor(v) }
+fn slope(v: f32) -> f32 {
+    // At a quarter of full light the inverse transfer slope already exceeds one.
+    if v >= 0.25 { return 1.0 }
+    small(big(2.27488 * std.f32.pow(big(v, 0.0031308), 7.0 / 12.0), 1.0 / 12.92), 1.0)
+}
+fn slopes(c: [f32; 4]) -> [f32; 3] {
+    let a = big(c[3], 0.000001)
+    [slope(c[0] / a), slope(c[1] / a), slope(c[2] / a)]
+}
 /// Hides banding in a ramp with noise under one step of colour.
-fn dither(px: f32, py: f32, c: [f32; 4]) -> [f32; 4] {
+fn noise(px: f32, py: f32, c: [f32; 4], scale: [f32; 3]) -> [f32; 4] {
     let d = (fract(52.9829189 * fract(px * 0.06711056 + py * 0.00583715)) - 0.5) / 255.0
     let out = c
-    for i in 0..3u64 {
-        let slope = small(big(2.27488 * std.f32.pow(big(c[i] / big(c[3], 0.000001), 0.0031308), 7.0 / 12.0), 1.0 / 12.92), 1.0)
-        out[i] = big(c[i] + d * slope * c[3], 0.0)
-    }
+    for i in 0..3u64 { out[i] = big(c[i] + d * scale[i] * c[3], 0.0) }
     out
 }
+fn dither(px: f32, py: f32, c: [f32; 4]) -> [f32; 4] { noise(px, py, c, slopes(c)) }
 
 /// A quad, unpacked.
 struct Panel { x: f32, y: f32, hx: f32, hy: f32, kind: u32, squircle: bool, prism: bool, r: [f32; 4], most: f32, border: [f32; 4], fill: [f32; 4], ink: [f32; 4], shadow: [f32; 4], shaded: bool, aa: f32 }
 
+fn Panel.gradient(q: Panel, x: f32, y: f32) -> [f32; 4] {
+    let t = if q.shadow[0] > 0.5 { sat((y - q.y) / big(q.hy * 2.0, 1.0)) } else { sat((x - q.x) / big(q.hx * 2.0, 1.0)) }
+    let c = q.fill
+    for i in 0..4u64 { c[i] += (q.ink[i] - q.fill[i]) * t }
+    c
+}
 /// The colour of a quad at one pixel. `px` and `py` are in pixels, `x` and `y` in points. An alpha of 0 draws nothing.
 fn Panel.at(q: Panel, px: f32, py: f32, x: f32, y: f32, cut: f32) -> [f32; 4] {
     let none = [0.0f32, 0.0, 0.0, 0.0]
@@ -229,12 +245,11 @@ fn Panel.at(q: Panel, px: f32, py: f32, x: f32, y: f32, cut: f32) -> [f32; 4] {
     if q.kind == 2 || q.kind == 3 { return if cover <= 0.0005 { none } else { q.glass(px, py, y, cx, cy, d, cover, cut) } }
     if q.kind == 5 {
         if cover <= 0.0005 { return none }
-        let t = if q.shadow[0] > 0.5 { sat((y - q.y) / big(q.hy * 2.0, 1.0)) } else { sat((x - q.x) / big(q.hx * 2.0, 1.0)) }
         let rim: f32 = 0.0
         if q.border[0] > 0.01 && q.shadow[1] > 0.001 { rim = sat(q.shadow[1] * sat(cover - sat(0.5 - (d + q.border[0]) / aa2))) }
         let k = big(cover - rim, 0.0)
-        let c = none
-        for i in 0..4u64 { c[i] = (rim + (q.fill[i] + (q.ink[i] - q.fill[i]) * t) * k) * cut }
+        let c = q.gradient(x, y)
+        for channel in mut c { channel = (rim + channel * k) * cut }
         return if c[3] <= 0.0005 { none } else { dither(px, py, c) }
     }
     let edge = none
@@ -299,6 +314,22 @@ fn Panel.glass(q: Panel, px: f32, py: f32, y: f32, cx: f32, cy: f32, d: f32, cov
     if c[3] <= 0.0005 { [0.0, 0.0, 0.0, 0.0] } else { dither(px, py, c) }
 }
 
+/// Inside a gradient only the noise changes along each row or column.
+fn Surface.ramp(mut p: Surface, q: Panel, x: (u64, u64), y: (u64, u64)) {
+    let vertical = q.shadow[0] > 0.5
+    let (along, across) = if vertical { (y, x) } else { (x, y) }
+    for i in along.0..along.1 {
+        let u = i.to_f32() + 0.5
+        let c = q.gradient(u / p.view.kx, u / p.view.ky)
+        if c[3] <= 0.0005 { continue }
+        let scale = slopes(c)
+        for j in across.0..across.1 {
+            let (col, row) = if vertical { (j, i) } else { (i, j) }
+            p.lay(row * p.w + col, noise(col.to_f32() + 0.5, row.to_f32() + 0.5, c, scale))
+        }
+    }
+}
+
 pub fn Surface.quad(mut p: Surface, shape: Quad, clip: Clip) {
     let v = p.view
     let r = four(shape.rect)
@@ -311,20 +342,22 @@ pub fn Surface.quad(mut p: Surface, shape: Quad, clip: Clip) {
     let pad = if q.shaded { shadow[0] * 2.4 + std.f32.abs(shadow[1]) + 2.0 } else { 1.5 }
     let cut = cut_by(clip.rect, clip.radii)
     let (x, y) = cut.narrow(v, pixels_in(r[0] - pad, r[0] + r[2] + pad, v.kx, p.w), pixels_in(r[1] - pad, r[1] + r[3] + pad, v.ky, p.h), p)
-    // The middle is all one colour, away from corners, border and shadow.
+    // The middle is away from corners, border and shadow.
     let mx: (u64, u64) = (0, 0)
     let my: (u64, u64) = (0, 0)
     let one = (q.kind == 0 || q.kind > 5) && (!q.shaded || q.fill[3] >= 1.0)
-    if one || q.kind == 1 {
-        let edged = q.border[0] > 0.01 && q.ink[3] > 0.001 && one
-        let in_ = (if q.most <= 0.01 { 0.0 } else { q.most + v.aa }) + (if edged { q.border[0] + v.aa } else { 0.0 })
-        let c = if cut.any && cut.most > 0.01 { cut.most + v.aa } else { 0.0 }
+    if one || q.kind == 1 || q.kind == 5 {
+        let edged = q.border[0] > 0.01 && ((one && q.ink[3] > 0.001) || (q.kind == 5 && q.shadow[1] > 0.001))
+        // Keep gradient boundary pixels on the original coverage path at fractional scales.
+        let guard = if q.kind == 5 { v.aa } else { 0.0 }
+        let in_ = guard + (if q.most <= 0.01 { 0.0 } else { q.most + v.aa }) + (if edged { q.border[0] + v.aa } else { 0.0 })
+        let c = if cut.any && cut.most > 0.01 { cut.most + v.aa + guard } else { 0.0 }
         mx = both(x, pixels_in(r[0] + in_, r[0] + r[2] - in_, v.kx, p.w))
         my = both(y, pixels_in(r[1] + in_, r[1] + r[3] - in_, v.ky, p.h))
         if c > 0.0 { mx = both(mx, pixels_in(cut.x + c, cut.x1 - c, v.kx, p.w)); my = both(my, pixels_in(cut.y + c, cut.y1 - c, v.ky, p.h)) }
-        if q.kind == 1 {
-            for j in my.0..my.1 { for i in mx.0..mx.1 { p.pixels[j * p.w + i] = 0 } }
-        } else { p.wash(mx, my, q.fill) }
+        if q.kind == 1 { p.fill(mx, my, 0) }
+        else if q.kind == 5 { p.ramp(q, mx, my) }
+        else { p.wash(mx, my, q.fill) }
     }
     let middle = mx.0 < mx.1 && my.0 < my.1
     for j in y.0..y.1 {
