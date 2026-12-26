@@ -1,0 +1,66 @@
+namespace vulkan
+
+pub linear struct Device { priv gpu: Gpu }
+
+pub fn Device.open(target: Target) -> Device needs { std.Unsafe, Driver } fails { Trouble } {
+    Device { gpu: Gpu.open(target)? }
+}
+
+pub fn Device.close(move device: Device) needs { std.Unsafe, Driver } {
+    let Device { gpu } = device
+    gpu.close()
+}
+
+/// Present in submission order. Offscreen devices write to memory instead.
+/// False means retry (minimized, resizing or busy); an error means close the device.
+pub fn Device.present(mut d: Device, f: Frame, w: u32, h: u32) -> bool needs { std.Unsafe, Driver } fails { Trouble } {
+    let shown = d.gpu.surface != 0
+    d.render(f, [], .None, shown, w, h, Background {})?
+}
+
+/// Use a clear instead of the first draw only for a matching opaque full-screen quad.
+@derive(Copy)
+pub struct Background { color: [f32; 4] = [0.0; 4], replaces_first: bool = false }
+
+/// A window device can also render offscreen. Only dirty 2048-byte rows of the glyph atlas are uploaded.
+pub fn Device.render(mut d: Device, f: Frame, atlas: [u8], rows: Option<(u64, u64)>, shown: bool, w: u32, h: u32, background: Background) -> bool needs { std.Unsafe, Driver } fails { Trouble } {
+    if w == 0 || h == 0 || w > 16_384 || h > 16_384 || f.w == 0 || f.h == 0 || !std.f32.is_finite(f.scale) || f.scale <= 0.0 { return false }
+    if shown && d.gpu.surface == 0 { return false }
+    if rows is .Some(r) && (r.0 >= r.1 || r.1 > ATLAS || atlas.len() < r.1 * ATLAS) { return false }
+    d.gpu.render(f, background, atlas, rows, shown, w, h)?
+}
+
+pub fn Device.pixels(mut d: Device, mut out: [u8]) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
+    d.gpu.pixels(mut out)?
+}
+
+pub fn Device.pending(d: Device, token: u64) -> u64 needs { Driver } { d.gpu.pending(token) }
+pub fn Device.fresh(d: Device) -> bool { d.gpu.sent == 0 }
+
+/// Borrow the completed BGRA image for a native blit. Invalid after a draw or close.
+pub fn Device.readback(mut d: Device) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
+    d.gpu.rest()?
+    if d.gpu.format != BGRA { fail .Vulkan }
+    need(d.gpu.readback.at)?
+}
+
+pub fn Device.upload(mut d: Device, slot: u64, pixels: [u8], w: u32, h: u32, rows: u64, format: u32 = RGBA) needs { std.Unsafe, Driver } fails { Trouble } {
+    if slot >= PICTURES + OUTSIDE || w == 0 || h == 0 || w > 16_384 || h > 16_384 || (format != RGBA && format != BGRA) { fail .Vulkan }
+    let row = w.to_u64() * 4
+    if rows < row || pixels.len() < row || (pixels.len() - row) / rows < h.to_u64() - 1 { fail .Vulkan }
+    d.gpu.upload(slot, pixels, w, h, rows, format)?
+}
+
+pub fn Device.forget(mut d: Device, slot: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+    if slot >= PICTURES + OUTSIDE { fail .Vulkan }
+    d.gpu.forget(slot)?
+}
+
+/// Rebuild textures from tight, red-first pixels before the first frame.
+pub fn Device.restore(mut d: Device, pictures: [paint.Bitmap]) needs { std.Unsafe, Driver } fails { Trouble } {
+    for i in 0..pictures.len() {
+        let b = pictures[i]
+        if b.w > 16_384 || b.h > 16_384 { fail .Vulkan }
+        if b.w != 0 { d.upload(i, b.px, b.w.to_u32(), b.h.to_u32(), b.w * 4)? }
+    }
+}

@@ -299,10 +299,10 @@ fn enter(host: u64) -> Option<Host> needs { Win } {
     if host == 0 { return .None }
     if Win.shell_enter(host) == 0 { .None } else { .Some(Host { at: host }) }
 }
-fn Host.leave(h: Host) needs { std.Unsafe, Win } {
+fn Host.leave(h: Host) needs { std.Unsafe, Win, vulkan.Driver } {
     if Win.shell_leave(h.at) != 0 { h.finish_closing() }
 }
-fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
+fn Host.finish_closing(h: Host) needs { std.Unsafe, Win, vulkan.Driver } {
     let s = h.read()
     if !s.closing || s.users != 0 || s.gone { return }
     h.edit { mut s => s.gone = true }
@@ -314,8 +314,8 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
     }
     for id in s.hotkeys { if id != 0 && s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
     if s.gpu != 0 {
-        let g = std.hot.box_into_inner<Gpu>(s.gpu)
-        g.close()
+        let g = std.hot.box_into_inner<vulkan.Device>(s.gpu)
+        vulkan.Device.close(move g)
         h.edit { mut s => s.gpu = 0 }
     }
     if s.plain != 0 {

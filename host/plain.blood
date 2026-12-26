@@ -1,57 +1,9 @@
-/// Translate the same ordered frame Vulkan consumes into portable drawing commands.
 namespace host
 
 struct Plain { surface: paint.Surface, pictures: Vec<paint.Bitmap> }
 
 fn Plain.new() -> Plain {
     Plain { surface: paint.Surface.new(), pictures: Vec.from_fn<paint.Bitmap>(PICTURES + OUTSIDE) { _ => paint.Bitmap {} } }
-}
-
-fn Frame.cut(f: Frame, slot: u32) -> paint.Clip {
-    if slot.to_u64() >= f.clips.len() { return paint.Clip {} }
-    let c = f.clips[slot.to_u64()]
-    paint.Clip { rect: c.rect, radii: c.radii }
-}
-fn Frame.cut_flags(f: Frame, flags: u32, clip: simd<f32, 4>) -> paint.Clip {
-    if flags & 32 != 0 { f.cut(flags >> 16) } else { paint.Clip { rect: clip } }
-}
-
-fn Plain.render(mut p: Plain, f: Frame, atlas: [u8], w: u32, h: u32) -> bool {
-    if !p.surface.begin(w, h, (f.w, f.h), f.scale, if f.see { 0 } else { 0xff16_1618 }) { return false }
-    for s in f.steps() {
-        for i in s.from..s.to {
-            match s.what {
-                QUAD | HOLE => {
-                    let q = f.quads.items[i]
-                    p.surface.quad(paint.Quad {
-                        rect: q.rect, fill: q.fill, kind: q.kind, squircle: q.flags & 1 != 0, prism: q.flags & 16 == 0
-                        radii: q.radii, border: q.border, second_ink: q.second_ink, shadow: q.shadow
-                    }, f.cut_flags(q.flags, q.clip))
-                }
-                TRI => {
-                    let t = f.tris.items[i]
-                    let m = std.simd.u32x4.to_array(t.meta)
-                    p.surface.triangle(paint.Triangle { a: t.a, b: t.b, c: t.c, ink_a: t.ink_a, ink_b: t.ink_b, ink_c: t.ink_c, flags: m[1] }, f.cut(m[0]))
-                }
-                IMAGE => {
-                    let m = f.images.items[i]
-                    p.surface.image(paint.Image { rect: m.rect, uv: m.uv, tint: m.tint }, p.pictures[s.slot], f.cut_flags(m.flags, m.clip))
-                }
-                STROKE => {
-                    let k = f.strokes.items[i]
-                    let m = std.simd.u32x4.to_array(k.meta)
-                    p.surface.stroke(paint.Stroke { ctrl: k.ctrl, end_w: k.end_w, arc: k.arc, ink: k.ink, duty: m[1], caps: m[2], kind: m[3] }, f.cut(m[0]))
-                }
-                _ => {
-                    let g = f.glyphs.items[i]
-                    p.surface.glyph(paint.Glyph {
-                        pos: g.pos, size: g.size, uv_pos: g.uv_pos, color: g.color, polarity: g.clip_ix >> 30, feather: (g.clip_ix >> 16) & 0x3fff
-                    }, atlas, f.cut(g.clip_ix & 0xffff))
-                }
-            }
-        }
-    }
-    true
 }
 
 /// Keeps a picture. `rows` is the length of one row in bytes, and `blue` says blue comes first.

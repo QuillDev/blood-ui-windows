@@ -33,7 +33,7 @@ fn packed(p: Point) -> u64 { (p.x.to_u64() & 0xffff) | ((p.y.to_u64() & 0xffff) 
 @target(os: "windows")
 @export("blood_ui_window_act")
 pub fn blood_ui_window_act(host: u64, act: u64, edges: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words, Reader } {
+    provide { std.Unsafe } { provide { Win, Words, Reader, vulkan.Driver } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let w = h.read().window
@@ -59,7 +59,7 @@ pub fn blood_ui_window_act(host: u64, act: u64, edges: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_window_state")
 pub fn blood_ui_window_state(host: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words, Reader } {
+    provide { std.Unsafe } { provide { Win, Words, Reader, vulkan.Driver } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
@@ -72,7 +72,7 @@ pub fn blood_ui_window_state(host: u64) -> u64 {
 @target(os: "windows")
 @export("blood_ui_raise")
 pub fn blood_ui_raise(host: u64, _token: [u8]) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words, Reader } {
+    provide { std.Unsafe } { provide { Win, Words, Reader, vulkan.Driver } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let w = h.read().window

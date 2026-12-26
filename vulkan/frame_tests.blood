@@ -1,0 +1,31 @@
+namespace vulkan
+
+test "software replay keeps a clipped layer between two images" {
+    let f = Frame.new(4, 1, 1.0)
+    let row = std.simd.f32x4.from_array([0.0, 0.0, 4.0, 1.0])
+    let m = paint.Image { rect: row, uv: std.simd.f32x4.from_array([0.0, 0.0, 1.0, 1.0]) }
+    let pics = [paint.Bitmap { w: 1, h: 1, px: [255, 0, 0, 255] }, paint.Bitmap { w: 1, h: 1, px: [0, 0, 255, 255] }]
+    assert f.image(m, 0, paint.Clip {})
+    let q = paint.Quad { rect: row, fill: std.simd.f32x4.from_array([0.0, 1.0, 0.0, 1.0]).to_f16() }
+    assert f.quad(q, paint.Clip { rect: std.simd.f32x4.from_array([1.0, 0.0, 2.0, 1.0]) })
+    assert f.image(m, 1, paint.Clip { rect: std.simd.f32x4.from_array([2.0, 0.0, 1.0, 1.0]) })
+    let p = paint.Surface.new()
+    assert f.draw_with(mut p, 4, 1, pics, [], 0)
+    assert p.pixels() == [0xffff_0000u32, 0xff00_ff00, 0xff00_00ff, 0xffff_0000]
+}
+
+test "rotating an Android surface keeps the new upright extent and inherited alpha" {
+    let portrait = swap_settings(true, 600, 840, 840, 600, 511, 8, 8) ?? (0, 0, 0, 0)
+    assert portrait == (600, 840, 1, 8)
+    let landscape = swap_settings(true, 840, 600, 600, 840, 511, 2, 8) ?? (0, 0, 0, 0)
+    assert landscape == (840, 600, 1, 8)
+    assert (try swap_settings(true, 840, 600, 600, 840, 2, 2, 8)).is_err()
+    let desktop = swap_settings(false, 840, 600, 640, 480, 1, 1, 9) ?? (0, 0, 0, 0)
+    assert desktop == (640, 480, 1, 1)
+}
+
+test "use an offered sRGB format or leave drawing to the CPU" {
+    assert surface_format([37u64, 43, 4, 97, 64]) == .Some(43)
+    assert surface_format([43u64, 50]) == .Some(50)
+    assert surface_format([37u64, 0x1_0000_0032]) == .None
+}
