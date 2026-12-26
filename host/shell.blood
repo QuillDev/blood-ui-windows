@@ -162,6 +162,13 @@ fn wide(s: str) -> Vec<u16> {
 fn text_of(units: [u16]) -> str { std.text.from_utf8_lossy(std.bytes.of_str(std.sys.utf16_slice_to_utf8(units) ?? "").view_of()) }
 
 fn Shell.full_scale(s: Shell) -> f32 { std.f32.max(s.scale * s.ui_scale, 0.5) }
+fn Shell.scaled_size(s: Shell) -> (u32, u32) {
+    let k = s.full_scale()
+    (size_limit(round(s.w.to_f32() * k).to_u32()), size_limit(round(s.h.to_f32() * k).to_u32()))
+}
+fn Shell.fit_capture(mut s: Shell, pixels: (u32, u32)) {
+    if s.capture_w != pixels.0 || s.capture_h != pixels.1 { s.capture_w = 0; s.capture_h = 0 }
+}
 fn round(v: f32) -> i32 { std.f32.round(v).to_i32() }
 /// Points as the 1/16 points events carry.
 fn sixteenths(v: f64) -> i32 { if std.f64.is_finite(v) { std.f64.round(std.f64.clamp(v * 16.0, -160_000_000.0, 160_000_000.0)).to_i32() } else { 0 } }
@@ -196,7 +203,11 @@ fn Host.place(h: Host, x: i32, y: i32, w: i32, tall: i32, flags: u32) -> bool ne
 /// Makes the window fit the size in points the shell already holds.
 fn Host.fit_window(h: Host) needs { std.Unsafe, Win } {
     let s = h.read()
-    if s.headless || s.window == 0 { return }
+    if s.headless {
+        h.edit { mut s => s.fit_capture(s.scaled_size()) }
+        return
+    }
+    if s.window == 0 { return }
     let (w, tall) = h.outer(s.w.to_f32(), s.h.to_f32())
     let _ = h.place(0, 0, w, tall, 2)
 }
@@ -219,7 +230,7 @@ fn Host.client_size(h: Host, w: i32, tall: i32) -> bool needs { std.Unsafe } {
     if w <= 0 || tall <= 0 { return false }
     h.edit { mut s =>
         let k = s.full_scale()
-        if s.capture_w != w.to_u32() || s.capture_h != tall.to_u32() { s.capture_w = 0; s.capture_h = 0 }
+        s.fit_capture((w.to_u32(), tall.to_u32()))
         s.w = size_limit(round(w.to_f32() / k).to_u32())
         s.h = size_limit(round(tall.to_f32() / k).to_u32())
     }

@@ -123,6 +123,7 @@ fn Host.poll_live(h: Host, wait: u64, mut out: [ui.engine.HostEvent], live: u64,
                 let tall = std.f32.clamp(e.b.to_f32() / 16.0, std.f32.max(10.0, s.least_h), BIGGEST.to_f32())
                 s.w = round(w).to_u32()
                 s.h = round(tall).to_u32()
+                if s.headless { s.fit_capture(s.scaled_size()) }
                 e.a = round(w * 16.0)
                 e.b = round(tall * 16.0)
             }

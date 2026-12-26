@@ -151,10 +151,9 @@ fn Host.draw_gpu(h: Host, mut g: vulkan.Device, f: vulkan.Frame, background: Opt
 /// The size of the drawing in pixels, wide then tall.
 fn Host.pixel_size(h: Host) -> (u32, u32) needs { std.Unsafe, Win } {
     let s = h.read()
-    let k = s.full_scale()
     let r = Rect {}
     if s.window != 0 && Win.client_rect(s.window, mut r) != 0 && r.right > 0 && r.bottom > 0 { return (r.right.to_u32(), r.bottom.to_u32()) }
-    (size_limit(round(s.w.to_f32() * k).to_u32()), size_limit(round(s.h.to_f32() * k).to_u32()))
+    s.scaled_size()
 }
 fn Host.pixels(h: Host, w: u32, tall: u32, mut out: [u8]) -> u64 needs { std.Unsafe, Win, vulkan.Driver } {
     let s = h.read()
