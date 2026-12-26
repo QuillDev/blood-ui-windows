@@ -1,0 +1,103 @@
+namespace win32
+
+/// Use on the opening thread. Close graphics devices before closing the window.
+pub linear struct Window {
+    priv instance: u64
+    priv handle: u64
+    priv queue: u64
+}
+
+@derive(Copy)
+pub struct Unavailable {}
+
+priv const STYLE: u32 = 0x00cf_0000
+const USER_DATA: i32 = -21
+
+priv fn valid_size(w: u32, h: u32) -> bool { w > 0 && h > 0 && w <= 16_384 && h <= 16_384 }
+
+priv fn wide(text: str) -> Vec<u16> {
+    let units = std.utf16.utf8_to_utf16(text)
+    units.push(0)
+    units
+}
+
+/// Open a resizable window. Dimensions and input are in physical client pixels.
+/// The first resize reports Windows' actual size, including any minimum it imposed.
+pub fn Window.open(title: str, width: u32, height: u32) -> Window needs { Win } fails { Unavailable } {
+    if !valid_size(width, height) { fail Unavailable {} }
+    let _ = Win.follow_dpi(-4)
+    let instance = Win.program(0)
+    let name = wide("BloodWin32Window")
+    let class = Win.malloc(name.len() * 2)
+    if class == 0 { fail Unavailable {} }
+    defer Win.free(class)
+    let _ = Win.copy(class, name, name.len() * 2)
+    let atom = Win.register(Class { callback: Win.callback().raw(), instance, cursor: Win.cursor(0, 32_512), name: class })
+    if atom == 0 && Win.last_error() != 1410 { fail Unavailable {} }
+    let rect = Rect { right: width.to_i32(), bottom: height.to_i32() }
+    if Win.outer(mut rect, STYLE, 0, 0, Win.dpi()) == 0 { fail Unavailable {} }
+    let handle = Win.create(0, class, wide(if title.is_empty() { "Blood UI" } else { title }), STYLE,
+        -2_147_483_648, -2_147_483_648, rect.right - rect.left, rect.bottom - rect.top, 0, 0, instance, 0)
+    if handle == 0 { fail Unavailable {} }
+    errdefer { let _ = Win.destroy(handle) }
+    if Win.client(handle, mut rect) == 0 { fail Unavailable {} }
+    let q = Queue {}
+    q.resize(rect.right.to_u32(), rect.bottom.to_u32())
+    let .Ok(queue) = std.hot.try_box_new<Queue>(move q) else { fail Unavailable {} }
+    let _ = Win.set(handle, USER_DATA, queue)
+    if Win.get(handle, USER_DATA) != queue { std.hot.box_drop<Queue>(queue); fail Unavailable {} }
+    let _ = Win.show(handle, 5)
+    Window { instance, handle, queue }
+}
+
+/// Re-read after a resize when drawing in points rather than physical pixels.
+pub fn Window.scale(win: Window) -> f32 needs { Win } { Win.window_dpi(win.handle).to_f32() / 96.0 }
+
+/// Borrow the module and window handles for a native graphics surface.
+pub fn Window.native(win: Window) -> (u64, u64) { (win.instance, win.handle) }
+
+pub fn Window.close(move win: Window) needs { Win } {
+    let Window { instance: _, handle, queue } = win
+    if Win.get(handle, USER_DATA) == queue {
+        let _ = Win.set(handle, USER_DATA, 0)
+        let _ = Win.destroy(handle)
+    }
+    std.hot.box_drop<Queue>(queue)
+}
+
+/// Present top-down 0xAARRGGBB pixels, e.g. paint.Surface.pixels(). Alpha is ignored.
+pub fn Window.present(win: Window, pixels: [u32], width: u32, height: u32) -> bool needs { Win } {
+    if !valid_size(width, height) || pixels.len() != width.to_u64() * height.to_u64() { return false }
+    if Win.get(win.handle, USER_DATA) != win.queue { return false }
+    let dc = Win.dc(win.handle)
+    if dc == 0 { return false }
+    defer { let _ = Win.release(win.handle, dc) }
+    let info = Bitmap { width: width.to_i32(), height: -height.to_i32() }
+    Win.blit(dc, 0, 0, width, height, 0, 0, 0, height, pixels, info, 0) > 0
+}
+
+/// Pumps the thread's windows. With wait=false, return None when this window has no input.
+pub fn Window.next(win: Window, wait: bool) -> Option<input.Event> needs { Win } {
+    let m = Message {}
+    loop {
+        let (event, stopped) = std.hot.with_box_mut<Queue, (Option<input.Event>, bool)>(win.queue) { mut q =>
+            (q.events.pop_front(), q.stopped)
+        }
+        if event.is_some() || stopped { return event }
+        if Win.peek(mut m, 0, 0, 0, 1) != 0 {
+            if m.kind == 0x12 {
+                // WM_QUIT belongs to the thread. Leave it for other windows or an outer pump.
+                std.hot.with_box_mut<Queue, ()>(win.queue) { mut q => q.stopped = true }
+                Win.quit(m.a.to_i32())
+                return .Some(.Close)
+            }
+            let _ = Win.translate(m)
+            let _ = Win.dispatch(m)
+            continue
+        }
+        // PeekMessage dispatches synchronously sent messages even when it returns zero.
+        let ready = std.hot.with_box<Queue, bool>(win.queue) { q => !q.events.is_empty() }
+        if ready { continue }
+        if !wait || Win.wait(0, 0, 0xffff_ffff, 0x4ff, 4) == 0xffff_ffff { return .None }
+    }
+}

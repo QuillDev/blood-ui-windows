@@ -1,0 +1,48 @@
+namespace win32
+
+/// Never hold the queue while calling Windows. A capture or size change can reenter this callback.
+@target(os: "windows")
+@c_fn("blood_win32_message")
+pub fn message(w: u64, kind: u32, a: u64, b: u64) -> u64 {
+    provide { std.Unsafe } { provide { Win } {
+        let queue = Win.get(w, USER_DATA)
+        if queue == 0 { return Win.default_message(w, kind, a, b) }
+        if kind == 0x109 && a == 0xffff { return 1 }
+        // No menu bar. Keep Alt+Space for the system menu, but do not enter a modal loop on Alt.
+        if kind == 0x112 && a & 0xfff0 == 0xf100 && b != 0x20 { return 0 }
+        if kind == 0x2e0 && b != 0 {
+            let r = std.ffi.Ptr.from_raw<Rect>(b).read()
+            let _ = Win.place(w, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x14)
+            return 0
+        }
+        if kind == 0x20a || kind == 0x20e {
+            let pt = Point { x: signed(b), y: signed(b >> 16) }
+            if Win.to_client(w, mut pt) != 0 {
+                let event = scroll(kind, a, pt)
+                std.hot.with_box_mut<Queue, ()>(queue) { mut q => q.push(event) }
+            }
+            return 0
+        }
+        let track = std.hot.with_box_mut<Queue, bool>(queue) { mut q =>
+            q.receive(kind, a, b)
+            kind == 0x200 && !q.tracking
+        }
+        if track {
+            let t = Track { window: w }
+            let active = Win.track(mut t) != 0
+            std.hot.with_box_mut<Queue, ()>(queue) { mut q => q.tracking = active }
+        }
+        match kind {
+            0x0f => { let _ = Win.validate(w, 0); return 0 }
+            0x10 | 0x102 | 0x109 => return 0
+            0x82 => { let _ = Win.set(w, USER_DATA, 0) }
+            0x201 | 0x204 | 0x207 | 0x20b => { let _ = Win.capture(w); return if kind == 0x20b { 1 } else { 0 } }
+            0x202 | 0x205 | 0x208 | 0x20c => {
+                if a & BUTTONS == 0 && Win.captured() == w { let _ = Win.release_capture() }
+                return if kind == 0x20c { 1 } else { 0 }
+            }
+            _ => ()
+        }
+        Win.default_message(w, kind, a, b)
+    } }
+}

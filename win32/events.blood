@@ -1,0 +1,108 @@
+namespace win32
+
+// MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2
+const BUTTONS: u64 = 0x73
+
+/// Windows can send messages synchronously, even while dispatching another window's events.
+struct Queue {
+    events: std.VecDeque<input.Event> = std.VecDeque.new<input.Event>()
+    high: u16 = 0
+    stopped: bool = false
+    tracking: bool = false
+    dragging: bool = false
+    pointer: Point = Point { x: 0, y: 0 }
+    size: [u32; 2] = [0, 0]
+}
+
+fn Queue.push(mut q: Queue, event: input.Event) {
+    if q.events.back() is .Some(last) {
+        let replace = match event {
+            .Redraw => last is .Redraw
+            .Resize { .. } => last is .Resize { .. }
+            .Pointer { phase, .. } => phase == .Move && last is .Pointer { phase: previous, .. } && previous == .Move
+            _ => false
+        }
+        if replace { let _ = q.events.pop_back() }
+    }
+    q.events.push_back(event)
+}
+
+fn Queue.resize(mut q: Queue, width: u32, height: u32) {
+    if [width, height] == q.size { return }
+    q.size = [width, height]
+    if width > 0 && height > 0 { q.push(.Resize { width, height }) }
+}
+
+/// Mouse positions and wheel deltas are signed WORDs; window sizes are unsigned.
+fn signed(v: u64) -> i32 {
+    let n = (v & 0xffff).to_i32()
+    if n >= 0x8000 { n - 0x1_0000 } else { n }
+}
+
+fn scroll(kind: u32, a: u64, point: Point) -> input.Event {
+    let steps = signed(a >> 16).to_f64() / 120.0
+    .Scroll {
+        x: point.x.to_f64(), y: point.y.to_f64()
+        dx: if kind == 0x20e { steps } else { 0.0 }, dy: if kind == 0x20a { -steps } else { 0.0 }
+        button: 0, state: (a & 0xffff).to_u32(), action: kind
+    }
+}
+
+priv fn Queue.point(mut q: Queue, phase: input.Phase, button: u32, state: u32, action: u32) {
+    q.push(.Pointer { id: 0, phase, x: q.pointer.x.to_f64(), y: q.pointer.y.to_f64(), button, state, action })
+}
+
+/// Pointer buttons use MK_* bits. Key state is the raw lParam, including repeat count and scan code.
+fn Queue.receive(mut q: Queue, kind: u32, a: u64, b: u64) {
+    match kind {
+        0x05 => {
+            let width = (b & 0xffff).to_u32()
+            let height = ((b >> 16) & 0xffff).to_u32()
+            if a == 1 { q.size = [0, 0] } else { q.resize(width, height) }
+        }
+        0x07 | 0x08 => { q.high = 0; q.push(.Focus { active: kind == 7 }) }
+        0x0f => q.push(.Redraw)
+        0x10 => q.push(.Close)
+        0x82 => { q.stopped = true; q.push(.Close) }
+        0x100 | 0x101 | 0x104 | 0x105 => q.push(.Key {
+            code: a.to_u32(), phase: if kind & 1 == 0 { .Down } else { .Up }, state: b.to_u32(), action: kind
+        })
+        0x102 | 0x109 => {
+            let first = q.high
+            q.high = 0
+            let unit = a.to_u16()
+            let scalar = a.to_u32()
+            if kind == 0x102 {
+                if std.utf16.is_high_surrogate(unit) { q.high = unit; return }
+                if std.utf16.is_low_surrogate(unit) {
+                    if first == 0 { return }
+                    scalar = std.utf16.surrogate_scalar(first, unit)
+                }
+            }
+            if scalar >= 32 && scalar != 127 && (scalar < 0xd800 || scalar > 0xdfff) && scalar <= 0x10ffff {
+                q.push(.Text { scalar })
+            }
+        }
+        0x200 | 0x201 | 0x202 | 0x204 | 0x205 | 0x207 | 0x208 | 0x20b | 0x20c => {
+            let button: u32 = match kind {
+                0x201 | 0x202 => 1
+                0x204 | 0x205 => 2
+                0x207 | 0x208 => 16
+                0x20b | 0x20c => if (a >> 16) & 0xffff == 1 { 32 } else { 64 }
+                _ => 0
+            }
+            let phase: input.Phase = match kind { 0x200 => .Move, 0x201 | 0x204 | 0x207 | 0x20b => .Down, _ => .Up }
+            q.pointer = Point { x: signed(b), y: signed(b >> 16) }
+            if phase == .Down { q.dragging = true }
+            if phase == .Up && a & BUTTONS == 0 { q.dragging = false }
+            q.point(phase, button, (a & 0xffff).to_u32(), kind)
+        }
+        // WM_MOUSELEAVE and WM_CAPTURECHANGED carry no coordinates. Keep the last client point.
+        0x2a3 | 0x215 => {
+            if kind == 0x215 && !q.dragging { return }
+            if kind == 0x215 { q.dragging = false } else { q.tracking = false }
+            q.point(if kind == 0x215 { .Cancel } else { .Leave }, 0, 0, kind)
+        }
+        _ => ()
+    }
+}

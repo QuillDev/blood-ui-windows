@@ -1,0 +1,17 @@
+/// A native 64-bit Windows window. No widget toolkit or graphics driver required.
+Package {
+    name: "win32"
+    version: "0.1.0"
+    deps: [Dep { name: "input" }]
+    ffi: Ffi {
+        symbols: [
+            "blood_win32_message", "GetModuleHandleW", "GetLastError", "LoadCursorW", "RegisterClassExW"
+            "SetProcessDpiAwarenessContext", "GetDpiForSystem", "GetDpiForWindow", "AdjustWindowRectExForDpi", "SetWindowPos"
+            "CreateWindowExW", "ShowWindow", "DestroyWindow", "GetClientRect", "GetWindowLongPtrW", "SetWindowLongPtrW"
+            "DefWindowProcW", "PeekMessageW", "TranslateMessage", "DispatchMessageW", "MsgWaitForMultipleObjectsEx", "PostQuitMessage"
+            "ValidateRect", "GetDC", "ReleaseDC", "SetDIBitsToDevice", "ScreenToClient", "TrackMouseEvent", "SetCapture", "GetCapture", "ReleaseCapture"
+            "malloc", "memcpy", "free"
+        ]
+        windows: Link { libs: ["kernel32", "user32", "gdi32"] }
+    }
+}
