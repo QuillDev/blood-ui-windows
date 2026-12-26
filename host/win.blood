@@ -149,6 +149,8 @@ pub shareable extern service Win {
     @target(os: "windows") fn wait_screen() -> i32 = "DwmFlush";
     @target(os: "windows") fn setting(@ptr name: [u16], @ptr mut out: [u16], n: u32) -> u32 = "GetEnvironmentVariableW";
     @target(os: "windows") fn command_line() -> u64 = "GetCommandLineW";
+    @target(os: "windows") fn add_wide_atom(@ptr name: [u16]) -> u16 = "AddAtomW";
+    @target(os: "windows") fn find_wide_atom(@ptr name: [u16]) -> u16 = "FindAtomW";
     @target(os: "windows") fn add_atom(name: std.ffi.CStr) -> u16 = "AddAtomA";
     @target(os: "windows") fn find_atom(name: std.ffi.CStr) -> u16 = "FindAtomA";
     @target(os: "windows") fn delete_atom(atom: u16) -> u16 = "DeleteAtom";

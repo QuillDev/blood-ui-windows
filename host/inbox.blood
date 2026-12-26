@@ -30,6 +30,8 @@ struct Inbox {
     ring: [ui.engine.HostEvent; 256]
     head: u64
     count: u64
+    /// The new owner hasn't read the window's size yet.
+    initial_size: bool = false
     /// A quit that found the ring full.
     quit: bool
     quit_mods: u32
@@ -96,13 +98,47 @@ fn Inbox.add(mut b: Inbox, e: ui.engine.HostEvent) -> bool {
 }
 
 fn Inbox.push(mut b: Inbox, e: ui.engine.HostEvent) -> bool {
-    if e.kind != QUIT { return b.add(e) }
+    if e.kind != QUIT {
+        let added = b.add(e)
+        if added && e.kind == RESIZE && e.mods == 0 { b.initial_size = false }
+        return added
+    }
     if b.quit || !b.add(e) {
         b.quit_mods = b.quit_mods | e.mods
         if e.t_ns > b.quit_at { b.quit_at = e.t_ns }
         b.quit = true
     }
     true
+}
+
+/// Carry only quit requests over to the next owner, then report size and focus.
+fn Inbox.adopt(mut b: Inbox, w: u32, h: u32, focused: bool, at: u64) {
+    for i in 0..b.count {
+        let e = b.ring[b.slot(i)]
+        if e.kind != QUIT { continue }
+        b.quit = true
+        b.quit_mods = b.quit_mods | e.mods
+        b.quit_at = std.num.max(b.quit_at, e.t_ns)
+    }
+    b.count = 0
+    b.preedit_len = 0
+    b.commit_count = 0
+    b.settle_quit()
+    b.initial_size = b.add(event(RESIZE, 0, (w * 16).to_i32(), (h * 16).to_i32(), at))
+    let _ = b.push(event(if focused { FOCUS } else { BLUR }, 0, 0, 0, at))
+}
+
+/// Update the unread size after adoption, never a user resize.
+fn Inbox.update_size(mut b: Inbox, w: u32, h: u32) {
+    if !b.initial_size { return }
+    for i in 0..b.count {
+        let at = b.slot(i)
+        if b.ring[at].kind == RESIZE && b.ring[at].mods == 0 {
+            b.ring[at].a = (w * 16).to_i32()
+            b.ring[at].b = (h * 16).to_i32()
+            return
+        }
+    }
 }
 
 fn Inbox.settle_quit(mut b: Inbox) {
@@ -114,6 +150,7 @@ fn Inbox.take(mut b: Inbox, mut out: [ui.engine.HostEvent]) -> u64 {
     let n: u64 = 0
     while n < out.len() && b.count != 0 {
         out[n] = b.ring[b.head]
+        if out[n].kind == RESIZE && out[n].mods == 0 { b.initial_size = false }
         b.head = (b.head + 1) % ROOM
         b.count -= 1
         n += 1
@@ -124,6 +161,7 @@ fn Inbox.take(mut b: Inbox, mut out: [ui.engine.HostEvent]) -> u64 {
 }
 
 fn Inbox.drop_kind(mut b: Inbox, kind: u32) {
+    if kind == RESIZE { b.initial_size = false }
     let i: u64 = 0
     while i < b.count { if b.ring[b.slot(i)].kind == kind { b.remove(i) } else { i += 1 } }
 }

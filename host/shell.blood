@@ -61,8 +61,6 @@ struct Shell {
     /// The app's callback for a window being dragged, set while it polls. Windows on one thread share it.
     live: u64
     live_ctx: u64
-    live_depth: u32
-    in_live: bool
 
     /// The renderer, in a box. 0 until the first drawing, and again after the card is lost.
     gpu: u64
@@ -163,7 +161,7 @@ fn text_of(units: [u16]) -> str { std.text.from_utf8_lossy(std.bytes.of_str(std.
 fn Shell.full_scale(s: Shell) -> f32 { std.f32.max(s.scale * s.ui_scale, 0.5) }
 fn round(v: f32) -> i32 { std.f32.round(v).to_i32() }
 /// Points as the 1/16 points events carry.
-fn sixteenths(v: f32) -> i32 { if std.f32.is_finite(v) { round(std.f32.clamp(v * 16.0, -160_000_000.0, 160_000_000.0)) } else { 0 } }
+fn sixteenths(v: f64) -> i32 { if std.f64.is_finite(v) { std.f64.round(std.f64.clamp(v * 16.0, -160_000_000.0, 160_000_000.0)).to_i32() } else { 0 } }
 fn size_limit(v: u32) -> u32 { std.num.clamp(v, 1, BIGGEST) }
 
 /// The shell behind a window handle Windows gave us.
@@ -175,8 +173,9 @@ fn shell_of(window: u64) -> Option<Host> needs { Win } {
 /// The window's outer size for its drawing size.
 fn Host.outer(h: Host, w: f32, tall: f32) -> (i32, i32) needs { std.Unsafe, Win } {
     let s = h.read()
-    let k = s.full_scale()
-    let r = Rect { right: round(w * k), bottom: round(tall * k) }
+    // Rounding the product to float first can move a half pixel across the boundary.
+    let k = s.full_scale().to_f64()
+    let r = Rect { right: std.f64.round(w.to_f64() * k).to_i32(), bottom: std.f64.round(tall.to_f64() * k).to_i32() }
     if s.frameless { return (r.right, r.bottom) }
     let dpi = Win.dpi_of(s.window)
     let _ = Win.outer_rect(mut r, Win.get_long(s.window, -16).to_u32(), 0, Win.get_long(s.window, -20).to_u32(), if dpi < 48 { 96 } else { dpi })
@@ -197,6 +196,12 @@ fn Host.fit_window(h: Host) needs { std.Unsafe, Win } {
     if s.headless || s.window == 0 { return }
     let (w, tall) = h.outer(s.w.to_f32(), s.h.to_f32())
     let _ = h.place(0, 0, w, tall, 2)
+}
+
+fn Host.apply_size(h: Host) needs { std.Unsafe, Win } {
+    h.fit_window()
+    let s = h.read()
+    h.inbox { mut q => q.update_size(s.w, s.h) }
 }
 
 /// Takes the drawing size from the window.
@@ -266,7 +271,7 @@ fn Host.dress(h: Host) needs { std.Unsafe, Win } {
 
 fn Host.toggle_fullscreen(h: Host) -> bool needs { std.Unsafe, Win } {
     let s = h.read()
-    if s.headless || s.panel || s.window == 0 || s.turning || s.closing { return false }
+    if s.headless || s.panel || s.window == 0 || s.turning || s.closing || in_live_resize() { return false }
     h.edit { mut s => s.turning = true }
     defer h.edit { mut s => s.turning = false }
     if s.fullscreen {

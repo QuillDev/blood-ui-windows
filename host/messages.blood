@@ -27,19 +27,20 @@ fn Host.tell_mods(h: Host) -> u32 needs { std.Unsafe, Win } {
 
 fn Host.pointer(h: Host, kind: u32, at: u64, button: u32 = 0) needs { std.Unsafe, Win } {
     let k = h.read().full_scale()
-    let _ = h.push(kind, mods_now() | (button << 16), sixteenths(low(at).to_f32() / k), sixteenths(high(at).to_f32() / k))
+    // Windows motion keeps double precision. Button positions were stored as floats.
+    let x = if kind == MOVE { low(at).to_f64() / k.to_f64() } else { (low(at).to_f32() / k).to_f64() }
+    let y = if kind == MOVE { high(at).to_f64() / k.to_f64() } else { (high(at).to_f32() / k).to_f64() }
+    let _ = h.push(kind, mods_now() | (button << 16), sixteenths(x), sixteenths(y))
 }
 
 /// The user changed the size. While dragging, Windows holds the thread, so the app draws from its callback.
 fn Host.resized(h: Host) needs { std.Unsafe, Win } {
     let s = h.read()
     if s.sizing != 0 { return }
-    if s.live == 0 || s.in_live { h.tell_size(); return }
+    if s.live == 0 || in_live_resize() { h.tell_size(); return }
     h.inbox { mut q => q.drop_kind(RESIZE) }
-    h.edit { mut s => s.in_live = true; s.live_depth += 1 }
-    let done = Win.live(s.live, h.at, event(RESIZE, 0, (s.w * 16).to_i32(), (s.h * 16).to_i32(), now()), s.live_ctx)
-    h.edit { mut s => s.in_live = false; s.live_depth -= 1 }
-    if done == 0 && h.alive() { h.tell_size() }
+    let e = event(RESIZE, 0, (s.w * 16).to_i32(), (s.h * 16).to_i32(), now())
+    if !h.live_resize(s.live, e, s.live_ctx) && h.alive() { let _ = h.push_event(e) }
 }
 
 /// Returns `.None` when Windows should do what it normally does.
@@ -51,7 +52,8 @@ fn Host.key_down(h: Host, vk: u64, flags: u64, system: bool) -> Option<u64> need
     let named = named_key(vk)
     if named != 0 { let _ = h.push(KEY, mods | repeated(flags), named); return .Some(0) }
     if !altgr() && mods & (CMD | CTRL) != 0 {
-        let c = Win.map_key(vk.to_u32(), 2) & 0xffff
+        // Keep Ctrl+1 on AZERTY and Ctrl+A on non-Latin layouts, regardless of the text they type.
+        let c = if (vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z') { vk.to_u32() } else { Win.map_key(vk.to_u32(), 2) & 0xffff }
         if c >= 0x41 && c <= 0x5a { c += 32 }
         if c >= 32 && c < 0xf700 { let _ = h.push(KEY, mods | repeated(flags), c.to_i32()); return .Some(0) }
     }
