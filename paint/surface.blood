@@ -421,7 +421,8 @@ pub fn Surface.triangle(mut p: Surface, t: Triangle, clip: Clip) {
     }
 }
 
-fn from_srgb(c: f32) -> f32 { if c <= 0.04045 { c / 12.92 } else { std.f32.pow(big(c + 0.055, 0.09545) / 1.055, 2.4) } }
+/// Convert a normalized sRGB channel to linear light.
+pub fn from_srgb(c: f32) -> f32 { if c <= 0.04045 { c / 12.92 } else { std.f32.pow(big(c + 0.055, 0.09545) / 1.055, 2.4) } }
 /// Letter edges look right when mixed as stored colours, so this works out the cover that gives the same in linear light.
 @derive(Copy)
 struct TextMix { lin: f32, ink: f32, on: u32, weight: f32, light: f32, dark: f32 }

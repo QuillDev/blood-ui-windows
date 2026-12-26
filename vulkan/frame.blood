@@ -66,6 +66,7 @@ pub const IMAGE: u64 = 5
 
 /// Ordered commands shared by the driver and the CPU. A false append leaves the frame intact.
 pub struct Frame {
+    priv argb: u32 = 0
     priv w: u32, priv h: u32, priv scale: f32
     priv quads: Vec<QuadInst> = []
     priv tris: Vec<TriInst> = []
@@ -77,6 +78,22 @@ pub struct Frame {
 }
 
 pub fn Frame.new(w: u32, h: u32, scale: f32) -> Frame { Frame { w: w, h: h, scale: scale } }
+
+/// Set the opaque background behind every command. Use sRGB 0xRRGGBB.
+/// This does not discard any commands. A new frame starts transparent.
+pub fn Frame.clear(mut f: Frame, rgb: u32) { f.argb = 0xff00_0000 | rgb }
+
+/// Packed sRGB background for software replay.
+pub fn Frame.clear_pixel(f: Frame) -> u32 { f.argb }
+
+/// Render-pass clear in linear light. The first draw still belongs to the caller.
+pub fn Frame.background(f: Frame) -> Background {
+    if f.argb == 0 { return Background {} }
+    let r = paint.from_srgb(((f.argb >> 16) & 255).to_f32() / 255.0)
+    let g = paint.from_srgb(((f.argb >> 8) & 255).to_f32() / 255.0)
+    let b = paint.from_srgb((f.argb & 255).to_f32() / 255.0)
+    Background { color: [r, g, b, 1.0] }
+}
 
 fn Frame.append(mut f: Frame, what: u64, i: u64, slot: u64 = 0) {
     let n = f.steps.len()
@@ -160,9 +177,10 @@ fn Frame.cut_flags(f: Frame, flags: u32, clip: simd<f32, 4>) -> paint.Clip {
 
 /// Replay untextured commands without a driver. For images and text use draw_with.
 pub fn Frame.draw(f: Frame, mut p: paint.Surface, w: u32, h: u32) -> bool {
-    f.draw_with(mut p, w, h, [], [], 0)
+    f.draw_with(mut p, w, h, [], [], f.argb)
 }
 
+/// Explicit packed background overrides the frame clear for this replay.
 pub fn Frame.draw_with(f: Frame, mut p: paint.Surface, w: u32, h: u32, pictures: [paint.Bitmap], atlas: [u8], background: u32) -> bool {
     if !p.begin(w, h, (f.w, f.h), f.scale, background) { return false }
     for s in f.steps {

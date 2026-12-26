@@ -17,3 +17,14 @@ test "CPU replay uses the last valid picture and respects removal during an outa
     assert r.draw(f, mut p, 1, 1)
     assert p.pixels()[0] == 0
 }
+
+test "CPU fallback keeps an opaque black clear when a picture is unavailable" {
+    let r = Resources.new()
+    let p = paint.Surface.new()
+    let f = vulkan.Frame.new(1, 1, 1.0)
+    f.clear(0)
+    let pixel = std.simd.f32x4.from_array([0.0, 0.0, 1.0, 1.0])
+    assert f.image(paint.Image { rect: pixel, uv: pixel }, 3, paint.Clip {})
+    assert r.draw(f, mut p, 1, 1)
+    assert p.pixels() == [0xff00_0000u32]
+}
