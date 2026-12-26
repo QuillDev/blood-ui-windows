@@ -281,9 +281,15 @@ fn Panel.glass(q: Panel, px: f32, py: f32, y: f32, cx: f32, cy: f32, d: f32, cov
     ny = ny / len
     let above = sat(-ny)
     let below = sat(ny)
-    let one = 1.0 / long(0.65, 0.76)
-    let tl = std.f32.pow(sat((nx * -0.65 + ny * -0.76) * one), 2.1)
-    let br = std.f32.pow(sat((nx * 0.65 + ny * 0.76) * one), 2.4)
+    let ring = sat(cover - sat(0.5 - (d + big(q.border[0], 0.5)) / (2.0 * q.aa)))
+    let rim = ring > 0.0005 && q.ink[3] > 0.0005
+    // The diagonal lights point in opposite directions. Only one can reach a pixel.
+    let tl: f32 = 0.0
+    let br: f32 = 0.0
+    if (!pill && q.border[2] > 0.0005 && q.shadow[1] != 0.0) || rim {
+        let facing = (nx * 0.65 + ny * 0.76) * (1.0 / long(0.65, 0.76))
+        if facing < 0.0 { tl = std.f32.pow(sat(-facing), 2.1) } else { br = std.f32.pow(sat(facing), 2.4) }
+    }
     let hi = [1.0f32, 1.0, 1.0]
     if q.ink[3] > 0.0005 {
         let u = [sat(q.ink[0] / q.ink[3]), sat(q.ink[1] / q.ink[3]), sat(q.ink[2] / q.ink[3])]
@@ -300,8 +306,7 @@ fn Panel.glass(q: Panel, px: f32, py: f32, y: f32, cx: f32, cy: f32, d: f32, cov
         let g = std.f32.exp(-big(-d, 0.0) / (big(q.border[1], 1.0) * 0.36)) * cover * q.border[2] * way
         c = over([hi[0] * g, hi[1] * g, hi[2] * g, small(big(g * 0.82, 0.0), 0.88)], c)
     }
-    let ring = sat(cover - sat(0.5 - (d + big(q.border[0], 0.5)) / (2.0 * q.aa)))
-    if ring > 0.0005 && q.ink[3] > 0.0005 {
+    if rim {
         let way = if pill { 0.30 + 0.85 * above } else { 0.45 + 0.55 * above + 0.25 * below + q.shadow[0] * (0.35 * tl + 0.22 * br) }
         let e = times(q.ink, ring * way)
         if q.prism && q.border[3] > 0.0005 {
