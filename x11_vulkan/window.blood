@@ -21,6 +21,11 @@ pub fn Window.open(title: std.ffi.CStr, w: u32, h: u32) -> Window needs { x11.Xl
 /// Borrow the Xlib display and window ID for native input. Valid until close.
 pub fn Window.native(win: Window) -> (u64, u64) { win.window.native() }
 
+/// Current drawable size in pixels, updated as resize events are delivered.
+pub fn Window.size(win: Window) -> Option<(u32, u32)> {
+    if win.status == .Open { .Some((win.width, win.height)) } else { .None }
+}
+
 /// Xft.dpi hint at display open. Sizes and input stay in pixels.
 pub fn Window.scale(win: Window) -> f32 needs { x11.Xlib } { win.window.scale() }
 

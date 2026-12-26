@@ -1,9 +1,10 @@
-/// The Windows half of Blood's `ui`, written in Blood.
+/// Native drawing and input, plus a Windows adapter for Blood’s ui.
 Workspace {
     members: ["pkg/ui/tokens", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui", "pkg/ui/render_plan", "pkg/ui/authority", "pkg/abi", "paint", "x11", "android", "touch", "host", "counter", "gallery", "check",
         "recovery",
         "vulkan",
         "presenter",
+        "desktop",
         "input",
         "x11_input",
         "x11_vulkan",
