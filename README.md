@@ -18,7 +18,7 @@ blood build gallery --target x86_64-pc-windows-msvc -o gallery.exe
 
 ## Use it
 
-Pin this repository as a submodule and list `host` as a workspace member. The Windows calls require workspace access to `std.Unsafe`. Use one copy of the UI kit: either the example packages under `pkg` listed in `workspace.blood`, or a compatible kit such as `nako-blood-ui/kit` without a second Windows host. Depend on both `ui` and `host`:
+Pin this repository as a submodule and list both `host` and `paint` as workspace members. The Windows calls require workspace access to `std.Unsafe`. Use one copy of the UI kit: either the example packages under `pkg` listed in `workspace.blood`, or a compatible kit such as `nako-blood-ui/kit` without a second Windows host. Depend on both `ui` and `host`:
 
 ```
 Dep { name: "ui", allow_ffi: true }
@@ -26,6 +26,25 @@ Dep { name: "host", allow_ffi: true }
 ```
 
 `pkg/ui` is Blood 0.0.22's own `ui` with two changes. Its Windows C files are gone, because two copies of the same functions can't be linked. Its limits on memory use (`@budget(max_heap_allocs: 0)`) are gone too, because they would count what this host uses. Its tests, examples and mobile parts are left out.
+
+## Draw without a window
+
+For the CPU renderer alone, list just `paint` in your workspace and add `Dep { name: "paint" }`. It needs no toolkit, FFI, display server or graphics driver. The Windows host uses the same renderer when Vulkan is unavailable.
+
+```blood
+let surface = paint.Surface.new()
+if surface.begin(256, 160, (128, 80), 2.0, 0xff181828) {
+    surface.quad(paint.Quad {
+        rect: std.simd.f32x4.from_array([24.0, 20.0, 80.0, 40.0])
+        fill: std.simd.f32x4.from_array([0.125, 0.25, 0.875, 1.0]).to_f16()
+        radii: std.simd.f16x4.splat(12.0)
+    }, paint.Clip {})
+    let pixels = surface.pixels()
+    assert pixels.len() == 256 * 160
+}
+```
+
+Call `begin` for each frame with its pixel size, size in points, scale and background. It clears the drawing on success and leaves the last frame intact on invalid dimensions or scale. The background and output use `0xAARRGGBB`, top row first. Draw quads, triangles, strokes, images and glyph masks in the order you want them layered. The caller supplies shaped glyphs, handles input and presents the pixels.
 
 ## What works
 

@@ -13,6 +13,7 @@ struct Sheet { glyphs: Vec<ui.engine.GlyphInst>, keys: Vec<u32>, clips: Vec<ui.e
 struct Pen { shade: u8, color: simd<f16, 4>, clip: u32, key: u32, dx: f32, dy: f32, loose: f32 }
 
 fn four(v: simd<f32, 4>) -> [f32; 4] { std.simd.f32x4.to_array(v) }
+fn half4(v: simd<f16, 4>) -> [f32; 4] { let a = std.simd.f16x4.to_array(v); [a[0].to_f32(), a[1].to_f32(), a[2].to_f32(), a[3].to_f32()] }
 fn finite(v: [f32]) -> bool {
     for x in v { if !std.f32.is_finite(x) { return false } }
     true

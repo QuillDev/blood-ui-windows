@@ -40,10 +40,7 @@ fn Host.take_gpu(h: Host, drawing: bool = false) -> Option<Gpu> needs { std.Unsa
         let p = std.hot.box_take<Plain>(s.plain)
         defer std.hot.box_put<Plain>(s.plain, move p)
         g.restore(p.pictures) ?? { g.close(); h.lost_gpu(); return .None }
-        p.close()
-        p.at = 0
-        p.w = 0
-        p.h = 0
+        p.surface.reset()
     }
     .Some(g)
 }
@@ -120,7 +117,7 @@ fn Host.draw(h: Host, mut f: Frame, mut t: Text, shown: bool) -> bool needs { st
     let p = std.hot.box_take<Plain>(at)
     defer std.hot.box_put<Plain>(at, move p)
     f.see = shown
-    p.render(f, t.atlas, w, tall) && (!shown || h.show(p.at, w, tall))
+    p.render(f, t.atlas, w, tall) && (!shown || h.show(0, w, tall, p.surface.pixels()))
 }
 
 fn Host.draw_gpu(h: Host, mut g: Gpu, mut f: Frame, mut t: Text, shown: bool, w: u32, tall: u32) -> bool needs { std.Unsafe, Win } fails { Trouble } {
@@ -142,7 +139,7 @@ fn Host.draw_gpu(h: Host, mut g: Gpu, mut f: Frame, mut t: Text, shown: bool, w:
                 if !g.render(f, t.atlas, .None, true, w, tall)? { return false }
             } else { h.edit { mut s => s.solid = .No } }
         }
-        if f.see { return h.show(g.readback.at, w, tall) }
+        if f.see { return h.show(g.readback.at, w, tall, []) }
     }
     // Once the swapchain takes over, WM_PAINT mustn't replay the last software frame.
     if shown && s.canvas.at != 0 {
@@ -164,9 +161,9 @@ fn Host.pixels(h: Host, mut out: [u8]) -> u64 needs { std.Unsafe, Win } {
     let s = h.read()
     if s.gpu == 0 && s.plain != 0 {
         let p = std.hot.box_take<Plain>(s.plain)
-        let n = p.w * p.h * 4
+        let n = p.surface.pixels().len() * 4
         if n > out.len() { n = 0 }
-        if n != 0 { let _ = Win.copy_out(mut out, p.at, n) }
+        if n != 0 { let _ = Win.read_pixels(mut out, p.surface.pixels(), n) }
         std.hot.box_put<Plain>(s.plain, move p)
         return n
     }
@@ -228,7 +225,7 @@ fn Host.forget(h: Host, slot: u64) -> bool needs { std.Unsafe, Win } {
     }
     if s.plain != 0 {
         let p = std.hot.box_take<Plain>(s.plain)
-        p.pictures[slot] = Bitmap {}
+        p.pictures[slot] = paint.Bitmap {}
         std.hot.box_put<Plain>(s.plain, move p)
     }
     true

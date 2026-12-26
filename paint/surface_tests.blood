@@ -1,0 +1,23 @@
+namespace paint
+
+test "a clipped translucent layer blends in linear light and leaves its neighbours alone" {
+    let p = Surface.new()
+    assert p.begin(6, 2, (3, 1), 2.0, 0xff00_00ff)
+    let q = Quad {
+        rect: std.simd.f32x4.from_array([0.0, 0.0, 3.0, 1.0])
+        fill: std.simd.f32x4.from_array([0.5, 0.0, 0.0, 0.5]).to_f16()
+    }
+    p.quad(q, Clip { rect: std.simd.f32x4.from_array([1.0, 0.0, 1.0, 1.0]) })
+    let row = [0xff00_00ffu32, 0xff00_00ff, 0xffbc_00bc, 0xffbc_00bc, 0xff00_00ff, 0xff00_00ff]
+    assert p.pixels()[0..6] == row
+    assert p.pixels()[6..12] == row
+}
+
+test "a failed resize keeps the last frame, the next frame starts clear" {
+    let p = Surface.new()
+    assert p.begin(1, 2, (1, 2), 1.0, 0xff12_3456)
+    assert !p.begin(0, 1, (1, 1), 1.0, 0)
+    assert p.pixels() == [0xff12_3456u32, 0xff12_3456]
+    assert p.begin(2, 1, (2, 1), 1.0, 0)
+    assert p.pixels() == [0u32, 0]
+}
