@@ -25,7 +25,7 @@ pub fn Surface.new() -> Surface {
         guess.push(g.to_u8())
     }
     Surface {
-        view: View {}, ink: Ink { lin: -1.0, on: 0, map: [0.0; 256] }
+        view: View {}, ink: Ink { mix: text_mix(0.0, 0), ready: false, map: [0.0; 256] }
         linear: [from_srgb(i.to_f32() / 255.0) for i in 0..256u64]
         guess: move guess, edges: move edges
     }
@@ -390,20 +390,24 @@ pub fn Surface.triangle(mut p: Surface, t: Triangle, clip: Clip) {
 
 fn from_srgb(c: f32) -> f32 { if c <= 0.04045 { c / 12.92 } else { std.f32.pow(big(c + 0.055, 0.09545) / 1.055, 2.4) } }
 /// Letter edges look right when mixed as stored colours, so this works out the cover that gives the same in linear light.
-fn ink_cover(a: f32, lin: f32, ink: f32, back: f32) -> f32 {
-    let b = from_srgb(back)
-    if std.f32.abs(lin - b) < 0.02 { return a }
-    sat((from_srgb(back + (ink - back) * a) - b) / (lin - b))
-}
-fn text_cover(cover: f32, lin: f32, on: u32) -> f32 {
+@derive(Copy)
+struct TextMix { lin: f32, ink: f32, on: u32, weight: f32, light: f32, dark: f32 }
+fn text_mix(lin: f32, on: u32) -> TextMix {
     let ink = if lin <= 0.0031308 { lin * 12.92 } else { 1.055 * std.f32.pow(lin, 1.0 / 2.4) - 0.055 }
-    if on == 1 { return ink_cover(cover, lin, ink, 0.94) }
-    if on == 2 { return ink_cover(cover, lin, ink, 0.06) }
-    let a = ink_cover(cover, lin, ink, 0.94)
-    a + (ink_cover(cover, lin, ink, 0.06) - a) * std.f32.smoothstep(0.35, 0.65, ink)
+    TextMix { lin: lin, ink: ink, on: on, weight: std.f32.smoothstep(0.35, 0.65, ink), light: from_srgb(0.94), dark: from_srgb(0.06) }
+}
+fn TextMix.against(m: TextMix, a: f32, back: f32, b: f32) -> f32 {
+    if std.f32.abs(m.lin - b) < 0.02 { return a }
+    sat((from_srgb(back + (m.ink - back) * a) - b) / (m.lin - b))
+}
+fn TextMix.cover(m: TextMix, cover: f32) -> f32 {
+    if m.on == 2 { return m.against(cover, 0.06, m.dark) }
+    let a = m.against(cover, 0.94, m.light)
+    if m.on == 1 || m.weight == 0.0 { return a }
+    a + (m.against(cover, 0.06, m.dark) - a) * m.weight
 }
 /// The cover for each byte in the atlas, for one colour of text.
-struct Ink { lin: f32, on: u32, map: [f32; 256] }
+struct Ink { mix: TextMix, ready: bool, map: [f32; 256] }
 
 pub fn Surface.glyph(mut p: Surface, g: Glyph, atlas: [u8], clip: Clip) {
     let v = p.view
@@ -414,11 +418,6 @@ pub fn Surface.glyph(mut p: Surface, g: Glyph, atlas: [u8], clip: Clip) {
     let a = big(color[3], 0.000001)
     let lin = sat((color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722) / a)
     let on = g.polarity
-    if p.ink.lin != lin || p.ink.on != on {
-        p.ink.lin = lin
-        p.ink.on = on
-        for b in 0..256u64 { p.ink.map[b] = text_cover(b.to_f32() / 255.0, lin, on) }
-    }
     let x0 = std.f32.floor(pos[0])
     let y0 = std.f32.floor(pos[1])
     let fx = pos[0] - x0
@@ -435,6 +434,14 @@ pub fn Surface.glyph(mut p: Surface, g: Glyph, atlas: [u8], clip: Clip) {
     let (x, y) = cut.narrow(v, across, down, p)
     let feather = g.feather
     let still = fx == 0.0 && fy == 0.0
+    if p.ink.mix.lin != lin || p.ink.mix.on != on {
+        p.ink.mix = text_mix(lin, on)
+        p.ink.ready = false
+    }
+    if still && !p.ink.ready {
+        for b in 0..256u64 { p.ink.map[b] = p.ink.mix.cover(b.to_f32() / 255.0) }
+        p.ink.ready = true
+    }
     for j in y.0..y.1 {
         let cj = j.to_i64() - y0.to_i64()
         let pty = (j.to_f32() + 0.5) / v.scale
@@ -456,7 +463,7 @@ pub fn Surface.glyph(mut p: Surface, g: Glyph, atlas: [u8], clip: Clip) {
                 let low = c01 + (c11 - c01) * fx
                 let c = (top + (low - top) * fy) / 255.0
                 if c <= 0.002 { continue }
-                k = text_cover(c, lin, on)
+                k = p.ink.mix.cover(c)
             }
             k = k * fade
             if cut.most > 0.01 { k = k * cut.cover((i.to_f32() + 0.5) / v.scale, pty, v.aa) }
