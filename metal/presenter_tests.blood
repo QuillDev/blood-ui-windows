@@ -1,0 +1,15 @@
+namespace metal
+
+test "a packed odd-width frame fits the device without padding or an extra row" {
+    let .Some(frame) = transfer(129, 2, 258, 1032) else { assert false; return }
+    assert frame.row == 516
+    assert frame.bytes == 1032
+    assert frame.size.width == 129 && frame.size.height == 2 && frame.size.depth == 1
+    assert transfer(129, 2, 258, 1031) is .None
+    assert transfer(129, 2, 257, 1032) is .None
+    assert transfer(129, 2, 259, 1032) is .None
+    assert transfer(129, 0, 0, 1032) is .None
+    assert transfer(0, 2, 0, 1032) is .None
+    assert transfer(16_385, 1, 16_385, std.u64.MAX) is .None
+    assert transfer(1, 16_385, 16_385, std.u64.MAX) is .None
+}
