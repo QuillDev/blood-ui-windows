@@ -1,0 +1,27 @@
+namespace x11
+
+pub extern service Xlib {
+    @target(os: "linux") fn open(name: u64) -> u64 = "XOpenDisplay";
+    @target(os: "linux") fn screen(d: u64) -> i32 = "XDefaultScreen";
+    @target(os: "linux") fn root(d: u64) -> u64 = "XDefaultRootWindow";
+    @target(os: "linux") fn window(d: u64, parent: u64, x: i32, y: i32, w: u32, h: u32, border: u32, edge: u64, fill: u64) -> u64 = "XCreateSimpleWindow";
+    @target(os: "linux") fn close(d: u64) -> i32 = "XCloseDisplay";
+    @target(os: "linux") fn title(d: u64, window: u64, title: std.ffi.CStr) -> i32 = "XStoreName";
+    @target(os: "linux") fn atom(d: u64, name: std.ffi.CStr, existing: i32) -> u64 = "XInternAtom";
+    @target(os: "linux") fn protocols(d: u64, window: u64, @ptr atoms: [u64], count: i32) -> i32 = "XSetWMProtocols";
+    @target(os: "linux") fn select(d: u64, window: u64, mask: u64) -> i32 = "XSelectInput";
+    @target(os: "linux") fn show(d: u64, window: u64) -> i32 = "XMapWindow";
+    @target(os: "linux") fn flush(d: u64) -> i32 = "XFlush";
+    @target(os: "linux") fn pending(d: u64) -> i32 = "XPending";
+    @target(os: "linux") fn next(d: u64, @ptr mut event: [u64]) -> i32 = "XNextEvent";
+
+    @target(os: "linux") fn visual(d: u64, screen: i32) -> u64 = "XDefaultVisual";
+    @target(os: "linux") fn depth(d: u64, screen: i32) -> u32 = "XDefaultDepth";
+    @target(os: "linux") fn gc(d: u64, screen: i32) -> u64 = "XDefaultGC";
+    @target(os: "linux") fn image(d: u64, visual: u64, depth: u32, format: i32, offset: i32, data: u64, w: u32, h: u32, pad: i32, stride: i32) -> u64 = "XCreateImage";
+    @target(os: "linux") fn put(d: u64, window: u64, gc: u64, image: u64, x: i32, y: i32, to_x: i32, to_y: i32, w: u32, h: u32) -> i32 = "XPutImage";
+    @target(os: "linux") fn drop_image(image: u64) -> i32 = "XDestroyImage";
+    fn malloc(n: u64) -> u64 = "malloc";
+    fn free(p: u64) = "free";
+    fn copy(to: u64, @ptr pixels: [u32], bytes: u64) -> u64 = "memcpy";
+}

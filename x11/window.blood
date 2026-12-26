@@ -1,0 +1,90 @@
+namespace x11
+
+/// One display connection per window. Use it on one thread and close it exactly once.
+pub linear struct Window {
+    priv display: u64
+    priv id: u64
+    priv protocols: u64
+    priv delete: u64
+    priv image: Image = Image {}
+}
+
+@derive(Copy)
+pub struct Unavailable {}
+
+priv fn valid_size(w: u32, h: u32) -> bool {
+    w > 0 && w <= 16_384 && h > 0 && h <= 16_384
+}
+
+/// Open on the default X display. A missing display or unsupported depth is recoverable.
+pub fn Window.open(title: std.ffi.CStr, w: u32, h: u32) -> Window needs { Xlib } fails { Unavailable } {
+    if !valid_size(w, h) { fail Unavailable {} }
+    let d = Xlib.open(0)
+    if d == 0 { fail Unavailable {} }
+    errdefer { let _ = Xlib.close(d) }
+    if Xlib.depth(d, Xlib.screen(d)) != 24 { fail Unavailable {} }
+    let id = Xlib.window(d, Xlib.root(d), 0, 0, w, h, 0, 0, 0)
+    let protocols = Xlib.atom(d, c"WM_PROTOCOLS", 0)
+    let delete = Xlib.atom(d, c"WM_DELETE_WINDOW", 0)
+    if id == 0 || protocols == 0 || delete == 0 || Xlib.protocols(d, id, [delete], 1) == 0 { fail Unavailable {} }
+    let _ = Xlib.title(d, id, title)
+    let _ = Xlib.select(d, id, EVENTS)
+    let _ = Xlib.show(d, id)
+    let _ = Xlib.flush(d)
+    Window { display: d, id, protocols, delete }
+}
+
+pub fn Window.close(move win: Window) needs { Xlib } {
+    let Window { display, id: _, protocols: _, delete: _, image } = win
+    if image.handle != 0 { let _ = Xlib.drop_image(image.handle) }
+    // XCloseDisplay destroys the window too, unless the server already did.
+    let _ = Xlib.close(display)
+}
+
+@derive(Copy)
+struct Image { handle: u64 = 0, data: u64 = 0, width: u32 = 0, height: u32 = 0 }
+
+/// XImage from byte_order (after width, height, xoffset, format and data) through blue_mask.
+@repr(C) @derive(Copy)
+priv struct Format {
+    order: i32, unit: i32, bit_order: i32, pad: i32, depth: i32, stride: i32, bits: i32
+    red: u64, green: u64, blue: u64
+}
+
+/// Present a complete top-down frame of tightly packed 0xAARRGGBB pixels. Alpha is ignored.
+pub fn Window.present(mut win: Window, pixels: [u32], w: u32, h: u32) -> bool needs { Xlib, std.Unsafe } {
+    if !valid_size(w, h) || pixels.len() != w.to_u64() * h.to_u64() { return false }
+    let d = win.display
+    let screen = Xlib.screen(d)
+    let bytes = pixels.len() * 4
+    if win.image.width != w || win.image.height != h {
+        // XDestroyImage frees its data. Never give it the caller's borrowed slice.
+        let data = Xlib.malloc(bytes)
+        if data == 0 { return false }
+        let handle = Xlib.image(d, Xlib.visual(d, screen), 24, 2, 0, data, w, h, 32, 0)
+        if handle == 0 { Xlib.free(data); return false }
+        let fmt = std.ffi.Ptr.from_raw<Format>(handle + 24).read()
+        if fmt.order != 0 || fmt.bits != 32 || fmt.stride != w.to_i32() * 4 || fmt.red != 0xff0000 || fmt.green != 0xff00 || fmt.blue != 0xff {
+            let _ = Xlib.drop_image(handle)
+            return false
+        }
+        if win.image.handle != 0 { let _ = Xlib.drop_image(win.image.handle) }
+        win.image = Image { handle, data, width: w, height: h }
+    }
+    let _ = Xlib.copy(win.image.data, pixels, bytes)
+    let _ = Xlib.put(d, win.id, Xlib.gc(d, screen), win.image.handle, 0, 0, 0, 0, w, h)
+    let _ = Xlib.flush(d)
+    true
+}
+
+/// Skip unrelated X events. With wait=false, return None once the queue is empty.
+pub fn Window.next(win: Window, wait: bool) -> Option<Event> needs { Xlib } {
+    while wait || Xlib.pending(win.display) > 0 {
+        let e: [u64; 24] = [0; 24]
+        let _ = Xlib.next(win.display, mut e)
+        if e[4] == win.id {
+            if decode(e, win.protocols, win.delete) is .Some(event) { return .Some(event) }
+        }
+    }
+    .None
+}

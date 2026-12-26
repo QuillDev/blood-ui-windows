@@ -1,0 +1,15 @@
+/// A native Linux window with no dependency on a particular UI or renderer.
+Package {
+    name: "x11"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "XOpenDisplay", "XDefaultScreen", "XDefaultRootWindow", "XCreateSimpleWindow", "XCloseDisplay"
+            "XStoreName", "XInternAtom", "XSetWMProtocols", "XSelectInput", "XMapWindow", "XFlush", "XPending", "XNextEvent"
+            "XDefaultVisual", "XDefaultDepth", "XDefaultGC", "XCreateImage", "XPutImage", "XDestroyImage"
+            "malloc", "free", "memcpy"
+        ]
+        linux: Link { libs: ["X11"] }
+    }
+}
