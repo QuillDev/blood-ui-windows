@@ -250,19 +250,8 @@ pub fn blood_ui_present_frame(host: u64, quads: [ui.engine.QuadInst], tris: [ui.
             let next = now() + FRAME
             h.edit { mut s => if active && !s.animating { s.next_tick = next }; s.animating = active }
         }
-        let have = std.num.min(clips.len(), MOST_CLIPS)
-        let side = sidebar_w_milli.to_f32() / 256.0
-        let all = arrange<ui.engine.QuadInst, vulkan.QuadInst>(quads, MOST_QUADS - 1, quad) { q => placed(q.flags, have) }
-        if side > 0.0 { all.put_first(backing(side, s.h.to_f32())) }
-        let us = h.present(Frame {
-            quads: move all
-            tris: arrange<ui.engine.TriInst, vulkan.TriInst>(tris, MOST_TRIS, triangle) { t => let m = std.simd.u32x4.to_array(t.meta); placed_by(m[0], m[1], have) }
-            images: arrange<ui.engine.ImageInst, vulkan.ImageInst>(images, MOST_IMAGES, image) { i => placed(i.flags, have) }
-            strokes: arrange<ui.engine.StrokeInst, vulkan.StrokeInst>(strokes, MOST_STROKES, stroke) { k => let m = std.simd.u32x4.to_array(k.meta); placed_by(m[0], m[2], have) }
-            glyphs: Sorted { items: [], keys: [] }
-            clips: [vulkan.ClipRect { rect: clips[i].rect, radii: clips[i].radii } for i in 0..have]
-            w: s.w, h: s.h, scale: s.full_scale()
-        }, runs, icons, text_bytes, shown)
+        let frame = layers(s.w, s.h, s.full_scale(), sidebar_w_milli.to_f32() / 256.0, quads, tris, images, strokes, clips)
+        let us = h.present(move frame, runs, icons, text_bytes, shown)
         h.count_frame(flags)
         us
     } }
