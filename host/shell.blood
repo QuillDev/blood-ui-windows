@@ -203,11 +203,16 @@ fn Host.fit_window(h: Host) needs { std.Unsafe, Win } {
 fn Host.measure(h: Host) -> bool needs { std.Unsafe, Win } {
     let s = h.read()
     let r = Rect {}
-    if Win.client_rect(s.window, mut r) == 0 || r.right <= 0 || r.bottom <= 0 { return false }
-    let k = s.full_scale()
+    if Win.client_rect(s.window, mut r) == 0 { return false }
+    h.client_size(r.right, r.bottom)
+}
+
+fn Host.client_size(h: Host, w: i32, tall: i32) -> bool needs { std.Unsafe } {
+    if w <= 0 || tall <= 0 { return false }
     h.edit { mut s =>
-        s.w = size_limit(round(r.right.to_f32() / k).to_u32())
-        s.h = size_limit(round(r.bottom.to_f32() / k).to_u32())
+        let k = s.full_scale()
+        s.w = size_limit(round(w.to_f32() / k).to_u32())
+        s.h = size_limit(round(tall.to_f32() / k).to_u32())
     }
     true
 }
