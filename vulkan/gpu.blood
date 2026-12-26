@@ -55,6 +55,7 @@ struct Gpu {
     instance: u64
     device: u64
     card: u64
+    family: u32
     queue: u64
     memory: Vec<u32>
     surface: u64
@@ -94,6 +95,14 @@ struct Gpu {
 fn good(code: i32) fails { Trouble } { if code < 0 { fail .Vulkan } }
 fn need(v: u64) -> u64 fails { Trouble } { if v == 0 { fail .Vulkan } else { v } }
 
+fn surface_formats(mut z: Zone, find: u64, instance: u64, card: u64, surface: u64) -> Vec<u64> needs { std.Unsafe, Driver } fails { Trouble } {
+    let formats = need(Driver.find(find, instance, c"vkGetPhysicalDeviceSurfaceFormatsKHR"))?
+    let count = z.many([64])
+    let list = z.zeros(64 * 8)
+    good(call(formats, card, surface, count, list))?
+    [peek64(list + j * 8) for j in 0..peek32(count).to_u64()]
+}
+
 fn Gpu.open(target: Target) -> Gpu needs { std.Unsafe, Driver } fails { Trouble } {
     let android = target is .Android { .. }
     let library = need(load(android))?
@@ -127,11 +136,7 @@ fn Gpu.open(target: Target) -> Gpu needs { std.Unsafe, Driver } fails { Trouble 
         let score: u32 = match peek32(about + 16) { 1 => 3, 2 => 2, _ => 1 }
         let used = z.used
         let format = if surface == 0 { BGRA } else {
-            let formats = need(Driver.find(find, instance, c"vkGetPhysicalDeviceSurfaceFormatsKHR"))?
-            let count = z.many([64])
-            let list = z.zeros(64 * 8)
-            good(call(formats, card, surface, count, list))?
-            let offered = [peek64(list + j * 8) for j in 0..peek32(count).to_u64()]
+            let offered = surface_formats(mut z, find, instance, card, surface)?
             let .Some(fmt) = surface_format(offered) else { z.used = used; continue }
             fmt
         }
@@ -178,7 +183,7 @@ fn Gpu.open(target: Target) -> Gpu needs { std.Unsafe, Driver } fails { Trouble 
     errdefer { let _ = call(Driver.find(find, instance, c"vkDestroyFence"), device, fence, 0) }
 
     let g = Gpu {
-        format: format, android: android, library: library, find: find, command_pool: pool,
+        family, format: format, android: android, library: library, find: find, command_pool: pool,
         z: move z, instance: instance, device: device, card: card, queue: queue, memory: move memory, surface: surface, commands: commands, fence: fence,
         f: Calls {
             wait: need(Driver.find(find, instance, c"vkWaitForFences"))?, reset: need(Driver.find(find, instance, c"vkResetFences"))?

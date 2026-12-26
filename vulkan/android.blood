@@ -1,0 +1,38 @@
+namespace vulkan
+
+/// Retain the pipelines, not the ANativeWindow. Close the device on failure.
+pub fn Device.detach_android(mut d: Device) needs { std.Unsafe, Driver } fails { Trouble } {
+    if !d.gpu.android { fail .Vulkan }
+    if d.gpu.surface == 0 { return }
+    d.gpu.rest()?
+    good(call(d.gpu.f.idle, d.gpu.device))?
+    d.gpu.drop_pages()
+    if d.gpu.chain != 0 {
+        let _ = call(d.gpu.f.drop_chain, d.gpu.device, d.gpu.chain, 0)
+        d.gpu.chain = 0
+    }
+    let _ = call(d.gpu.f.drop_surface, d.gpu.instance, d.gpu.surface, 0)
+    d.gpu.surface = 0
+    d.gpu.stale = true
+}
+
+/// Attach before the next present. Keep the new window alive until detach or close.
+pub fn Device.attach_android(mut d: Device, window: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+    if !d.gpu.android || d.gpu.surface != 0 { fail .Vulkan }
+    d.gpu.bind_android(window)?
+}
+
+fn Gpu.bind_android(mut g: Gpu, window: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+    g.z.used = 0
+    let out = g.z.zeros(8)
+    let target = Target.Android { window }
+    let surface = target.create(mut g.z, g.find, g.instance, out)?
+    errdefer { let _ = call(g.f.drop_surface, g.instance, surface, 0) }
+    let support = need(Driver.find(g.find, g.instance, c"vkGetPhysicalDeviceSurfaceSupportKHR"))?
+    let shows = g.z.many([0])
+    good(call(support, g.card, g.family.to_u64(), surface, shows))?
+    if peek32(shows) == 0 { fail .Vulkan }
+    let formats = surface_formats(mut g.z, g.find, g.instance, g.card, surface)?
+    if !formats.contains(g.format.to_u64()) { fail .Vulkan }
+    g.surface = surface
+}
