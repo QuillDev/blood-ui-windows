@@ -1,0 +1,12 @@
+/// A Linux window with Vulkan presentation and software fallback.
+Package {
+    name: "x11_vulkan"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "x11", allow_ffi: true }
+        Dep { name: "vulkan", allow_ffi: true }
+        Dep { name: "paint" }
+        Dep { name: "presenter", allow_ffi: true }
+    ]
+    ffi: Ffi {}
+}

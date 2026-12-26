@@ -7,6 +7,7 @@ Package {
         symbols: [
             "XInitThreads", "XOpenDisplay", "XDefaultScreen", "XDefaultRootWindow", "XCreateSimpleWindow", "XCloseDisplay"
             "XStoreName", "XInternAtom", "XSetWMProtocols", "XSelectInput", "XMapWindow", "XFlush", "XPending", "XNextEvent"
+            "XCheckTypedWindowEvent"
             "XDefaultVisual", "XDefaultDepth", "XDefaultGC", "XCreateImage", "XPutImage", "XDestroyImage"
             "malloc", "free", "memcpy"
         ]

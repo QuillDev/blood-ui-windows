@@ -1,0 +1,65 @@
+namespace x11_vulkan
+
+@derive(Copy, Eq)
+priv enum Status { Open, Destroyed, Closed }
+
+/// Use on one thread. Do not destroy the native window concurrently with a draw:
+/// X11 cannot make a check for queued destruction and a pixel upload atomic.
+pub linear struct Window {
+    priv window: x11.Window
+    priv renderer: presenter.Presenter
+    priv width: u32
+    priv height: u32
+    priv status: Status = .Open
+}
+
+pub fn Window.open(title: std.ffi.CStr, w: u32, h: u32) -> Window needs { x11.Xlib } fails { x11.Unavailable } {
+    let window = x11.Window.open(title, w, h)?
+    Window { window: move window, renderer: presenter.Presenter.new(), width: w, height: h }
+}
+
+/// Borrow the Xlib display and window ID for native input. Valid until close.
+pub fn Window.native(win: Window) -> (u64, u64) { win.window.native() }
+
+pub fn Window.next(mut win: Window, wait: bool) -> Option<x11.Event> needs { x11.Xlib } {
+    if win.status == .Closed { return .None }
+    let event: Option<x11.Event> = if win.status == .Destroyed { .Some(.Close) } else { win.window.next(wait) }
+    if event is .Some(.Close) { win.status = .Closed }
+    if event is .Some(.Resize { width, height }) {
+        win.width = width
+        win.height = height
+    }
+    event
+}
+
+/// Retain tightly packed RGBA pixels in a zero-based image slot across device loss.
+pub fn Window.upload(mut win: Window, slot: u64, move picture: paint.Bitmap) -> bool {
+    win.renderer.upload(slot, move picture)
+}
+
+pub fn Window.forget(mut win: Window, slot: u64) -> bool { win.renderer.forget(slot) }
+
+/// Replace the 2048 by 2048 single-channel glyph mask.
+pub fn Window.atlas(mut win: Window, move mask: Vec<u8>) -> bool { win.renderer.atlas(move mask) }
+
+/// Pass monotonic nanoseconds for device retries. None means nothing was shown;
+/// process events before retrying, and stop on Close.
+pub fn Window.present(mut win: Window, frame: vulkan.Frame, now_ns: u64) -> Option<presenter.Backend> needs { x11.Xlib, vulkan.Driver, std.Unsafe } {
+    if win.status != .Open { return .None }
+    let (display, window) = win.native()
+    let shown = win.renderer.present(.Xlib { display, window }, frame, win.width, win.height, now_ns)
+    if shown is .Some(.Cpu) {
+        // An Expose ahead of DestroyNotify can trigger a redraw after surface loss.
+        // Do not XPutImage to the dead drawable. Deliver Close on the next event read.
+        let e: [u64; 24] = [0; 24]
+        if x11.Xlib.check_typed(display, window, 17, mut e) != 0 { win.status = .Destroyed; return .None }
+        if !win.window.present(win.renderer.pixels(), win.width, win.height) { return .None }
+    }
+    shown
+}
+
+pub fn Window.close(move win: Window) needs { x11.Xlib, vulkan.Driver, std.Unsafe } {
+    let Window { window, renderer, .. } = win
+    presenter.Presenter.close(move renderer)
+    x11.Window.close(move window)
+}
