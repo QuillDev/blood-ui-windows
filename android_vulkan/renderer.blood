@@ -11,7 +11,14 @@ pub linear struct Renderer {
 pub fn Renderer.new() -> Renderer { Renderer { cpu: paint.Surface.new() } }
 
 pub fn Renderer.detach(mut r: Renderer) needs { std.Unsafe, vulkan.Driver } {
-    if r.device.take() is .Some(d) { vulkan.Device.close(move d) }
+    if r.window == 0 { return }
+    if r.device.take() is .Some(d) {
+        let detached: Option<()> = try d.detach_android()
+        if detached.is_some() { r.retain(move d) } else {
+            vulkan.Device.close(move d)
+            r.policy.lost(std.perf.now_ns())
+        }
+    }
     r.cpu.reset()
     r.window = 0
 }
@@ -36,7 +43,7 @@ pub fn Renderer.present(mut r: Renderer, window: u64, draw: |mut vulkan.Frame, u
         let shown: Option<bool> = try d.present(frame, w, h)
         if shown is .Some(ok) {
             if ok { r.policy.presented() }
-            if std.mem.replace(mut r.device, .Some(move d)) is .Some(old) { vulkan.Device.close(move old) }
+            r.retain(move d)
             return ok
         }
         vulkan.Device.close(move d)
@@ -51,8 +58,17 @@ priv fn Renderer.acquire(mut r: Renderer, window: u64) -> Option<vulkan.Device> 
     if window == r.window { return r.device.take() }
     r.detach()
     r.window = window
+    if r.device.take() is .Some(d) {
+        let attached: Option<()> = try d.attach_android(window)
+        if attached.is_some() { return .Some(move d) }
+        vulkan.Device.close(move d)
+    }
     if !r.policy.can_open(std.perf.now_ns()) { return .None }
     let device: Option<vulkan.Device> = try vulkan.Device.open(.Android { window })
     if device.is_none() { r.policy.lost(std.perf.now_ns()) }
     move device
+}
+
+priv fn Renderer.retain(mut r: Renderer, move d: vulkan.Device) needs { std.Unsafe, vulkan.Driver } {
+    if std.mem.replace(mut r.device, .Some(move d)) is .Some(old) { vulkan.Device.close(move old) }
 }

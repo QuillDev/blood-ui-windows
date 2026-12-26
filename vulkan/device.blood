@@ -14,7 +14,7 @@ pub fn Device.close(move device: Device) needs { std.Unsafe, Driver } {
 /// Present in submission order. Offscreen devices write to memory instead.
 /// False means retry (minimized, resizing or busy); an error means close the device.
 pub fn Device.present(mut d: Device, f: Frame, w: u32, h: u32) -> bool needs { std.Unsafe, Driver } fails { Trouble } {
-    let shown = d.gpu.surface != 0
+    let shown = d.gpu.android || d.gpu.surface != 0
     d.render(f, [], .None, shown, w, h, Background {})?
 }
 
