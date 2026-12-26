@@ -39,7 +39,7 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
         s.no_key = overlay || flag(kind, 0x200)
         s.ignores_mouse = flag(kind, 0x400)
         s.light = flag(kind, 0x4000)
-        s.layered = overlay || s.ignores_mouse
+        s.layered = s.panel || s.ignores_mouse
         s.solid = if s.layered { Solid.No } else { Solid.Unknown }
         s.w = if w == 0 { 800 } else { std.num.min(w, BIGGEST.to_u64()).to_u32() }
         s.h = if tall == 0 { 600 } else { std.num.min(tall, BIGGEST.to_u64()).to_u32() }
