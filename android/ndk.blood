@@ -7,6 +7,10 @@ struct Buffer {
 }
 
 pub extern service Ndk {
+    fn configuration() -> u64 = "AConfiguration_new";
+    fn configure(config: u64, assets: u64) = "AConfiguration_fromAssetManager";
+    fn density(config: u64) -> i32 = "AConfiguration_getDensity";
+    fn release_config(config: u64) = "AConfiguration_delete";
     fn width(window: u64) -> i32 = "ANativeWindow_getWidth";
     fn height(window: u64) -> i32 = "ANativeWindow_getHeight";
     fn format(window: u64) -> i32 = "ANativeWindow_getFormat";

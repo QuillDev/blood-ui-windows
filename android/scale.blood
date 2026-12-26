@@ -1,0 +1,20 @@
+namespace android
+
+/// Pixels per density-independent pixel for a live arm64 ANativeActivity.
+/// Query when configuration changes. Window dimensions and input stay in pixels.
+pub fn scale(activity: u64) -> f32 needs { Ndk, std.Unsafe } {
+    if activity == 0 { return 1.0 }
+    // AAssetManager* immediately follows ANativeActivity.instance on arm64.
+    let assets = std.ffi.Ptr.from_raw<u64>(activity + 64).read()
+    if assets == 0 { return 1.0 }
+    let config = Ndk.configuration()
+    if config == 0 { return 1.0 }
+    defer Ndk.release_config(config)
+    Ndk.configure(config, assets)
+    density_scale(Ndk.density(config))
+}
+
+fn density_scale(dpi: i32) -> f32 {
+    // Default, anydpi and nodpi are not screen densities.
+    if dpi <= 0 || dpi >= 0xfffe { 1.0 } else { dpi.to_f32() / 160.0 }
+}
