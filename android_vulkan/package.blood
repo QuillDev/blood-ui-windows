@@ -1,0 +1,12 @@
+/// Android presentation with an optional Vulkan driver and a CPU fallback.
+Package {
+    name: "android_vulkan"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "paint" }
+        Dep { name: "android", allow_ffi: true }
+        Dep { name: "vulkan", allow_ffi: true }
+        Dep { name: "recovery" }
+    ]
+    ffi: Ffi {}
+}

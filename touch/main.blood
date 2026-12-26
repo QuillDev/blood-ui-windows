@@ -9,32 +9,40 @@ extern service Hooks {
     @c_symbol("touch_ready") fn ready() -> std.ffi.CFn<fn(i32, i32, u64) -> i32>
 }
 
-struct Model {
-    surface: paint.Surface
+linear struct Model {
+    renderer: android_vulkan.Renderer
     window: u64 = 0, queue: u64 = 0
     point: Option<(f32, f32)> = .None
     warm: bool = false
 }
 
 @export("ANativeActivity_onCreate") pub fn create(activity: u64, _saved: u64, _size: u64) {
-    provide { std.Unsafe } { provide { Hooks } {
-        let key = std.hot.box_new(Model { surface: paint.Surface.new() })
+    provide { std.Unsafe } { provide { Hooks, vulkan.Driver } {
+        let key = match std.hot.try_box_new(Model { renderer: android_vulkan.Renderer.new() }) {
+            .Ok(id) => id
+            .Err(m) => { let Model { renderer, .. } = m; android_vulkan.Renderer.close(move renderer); return }
+        }
         android.start(activity, key, android.Callbacks { draw: Hooks.draw(), hide: Hooks.hide(), close: Hooks.close(), connect: Hooks.connect(), disconnect: Hooks.disconnect() })
     } }
 }
 
 @c_fn("touch_close") pub fn close(activity: u64) {
-    provide { std.Unsafe } { std.hot.box_drop<Model>(android.context(activity)) }
+    provide { std.Unsafe } { provide { vulkan.Driver } {
+        let Model { renderer, .. } = std.hot.box_into_inner<Model>(android.context(activity))
+        android_vulkan.Renderer.close(move renderer)
+    } }
 }
 
 @c_fn("touch_draw") pub fn redraw(activity: u64, window: u64) {
-    provide { std.Unsafe } { provide { android.Ndk } {
+    provide { std.Unsafe } { provide { android.Ndk, vulkan.Driver } {
         std.hot.with_box_mut<Model, ()>(android.context(activity)) { mut model => model.window = window; model.draw() }
     } }
 }
 
 @c_fn("touch_hide") pub fn hide(activity: u64, _window: u64) {
-    provide { std.Unsafe } { std.hot.with_box_mut<Model, ()>(android.context(activity)) { mut model => model.window = 0 } }
+    provide { std.Unsafe } { provide { vulkan.Driver } {
+        std.hot.with_box_mut<Model, ()>(android.context(activity)) { mut model => model.renderer.detach(); model.window = 0 }
+    } }
 }
 
 @c_fn("touch_connect") pub fn connect(activity: u64, queue: u64) {
@@ -53,7 +61,7 @@ struct Model {
 }
 
 @c_fn("touch_ready") pub fn ready(_fd: i32, _events: i32, key: u64) -> i32 {
-    provide { std.Unsafe } { provide { android.Ndk } {
+    provide { std.Unsafe } { provide { android.Ndk, vulkan.Driver } {
         std.hot.with_box_mut<Model, ()>(key) { mut model =>
             let q = model.queue
             let point = model.point
@@ -80,18 +88,22 @@ struct Model {
     1
 }
 
-fn Model.draw(mut model: Model) needs { std.Unsafe, android.Ndk } {
+fn Model.draw(mut model: Model) needs { std.Unsafe, android.Ndk, vulkan.Driver } {
     let point = model.point
     let warm = model.warm
-    let _ = android.present(model.window, mut model.surface, 0xff181828) { mut p, w, h =>
+    let _ = model.renderer.present(model.window) { mut p, w, h =>
         let width = w.to_f32()
         let height = h.to_f32()
+        let _ = p.quad(paint.Quad {
+            rect: std.simd.f32x4.from_array([0.0, 0.0, width, height])
+            fill: std.simd.f32x4.from_array([0.009134, 0.009134, 0.021219, 1.0]).to_f16()
+        }, paint.Clip {})
         let at = point ?? (width * 0.5, height * 0.5)
         let x = std.f32.clamp(at.0, 0.0, width)
         let y = std.f32.clamp(at.1, 0.0, height)
         let radius = std.num.min(w, h).to_f32() / 6.0
         let rgb = if warm { [0.975f32, 0.1, 0.17, 1.0] } else { [0.125f32, 0.25, 0.875, 1.0] }
-        p.quad(paint.Quad {
+        let _ = p.quad(paint.Quad {
             rect: std.simd.f32x4.from_array([x - radius, y - radius, radius * 2.0, radius * 2.0])
             fill: std.simd.f32x4.from_array(rgb).to_f16(), radii: std.simd.f16x4.splat(36.0)
         }, paint.Clip {})

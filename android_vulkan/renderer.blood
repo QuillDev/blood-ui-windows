@@ -1,0 +1,58 @@
+namespace android_vulkan
+
+/// One per activity. Detach in the window's destroy callback, close with the activity.
+pub linear struct Renderer {
+    priv window: u64 = 0
+    priv device: Option<vulkan.Device> = .None
+    priv cpu: paint.Surface
+    priv policy: recovery.Policy = recovery.Policy.new()
+}
+
+pub fn Renderer.new() -> Renderer { Renderer { cpu: paint.Surface.new() } }
+
+pub fn Renderer.detach(mut r: Renderer) needs { std.Unsafe, vulkan.Driver } {
+    if r.device.take() is .Some(d) { vulkan.Device.close(move d) }
+    r.cpu.reset()
+    r.window = 0
+}
+
+pub fn Renderer.close(move r: Renderer) needs { std.Unsafe, vulkan.Driver } {
+    let Renderer { device, .. } = r
+    if move device is .Some(d) { vulkan.Device.close(move d) }
+}
+
+/// Record untextured draws once in physical pixels. Keep the window alive through detach.
+/// False means nothing was posted. Retry on the next redraw.
+pub fn Renderer.present(mut r: Renderer, window: u64, draw: |mut vulkan.Frame, u32, u32| -> () from { draw }) -> bool needs { std.Unsafe, android.Ndk, vulkan.Driver } {
+    if window == 0 { return false }
+    let width = android.Ndk.width(window)
+    let height = android.Ndk.height(window)
+    if width <= 0 || height <= 0 { return false }
+    let w = width.to_u32()
+    let h = height.to_u32()
+    let frame = vulkan.Frame.new(w, h, 1.0)
+    draw(mut frame, w, h)
+    if r.acquire(window) is .Some(d) {
+        let shown: Option<bool> = try d.present(frame, w, h)
+        if shown is .Some(ok) {
+            if ok { r.policy.presented() }
+            if std.mem.replace(mut r.device, .Some(move d)) is .Some(old) { vulkan.Device.close(move old) }
+            return ok
+        }
+        vulkan.Device.close(move d)
+        r.policy.lost(std.perf.now_ns())
+    }
+    android.present_frame(window, mut r.cpu) { mut p, w, h => frame.draw(mut p, w, h) }
+}
+
+/// After the first CPU lock Android keeps the producer connected even after
+/// unlockAndPost. Only a fresh surface can take a Vulkan swapchain again.
+priv fn Renderer.acquire(mut r: Renderer, window: u64) -> Option<vulkan.Device> needs { std.Unsafe, vulkan.Driver } {
+    if window == r.window { return r.device.take() }
+    r.detach()
+    r.window = window
+    if !r.policy.can_open(std.perf.now_ns()) { return .None }
+    let device: Option<vulkan.Device> = try vulkan.Device.open(.Android { window })
+    if device.is_none() { r.policy.lost(std.perf.now_ns()) }
+    move device
+}

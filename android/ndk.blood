@@ -7,6 +7,8 @@ struct Buffer {
 }
 
 pub extern service Ndk {
+    fn width(window: u64) -> i32 = "ANativeWindow_getWidth";
+    fn height(window: u64) -> i32 = "ANativeWindow_getHeight";
     fn format(window: u64) -> i32 = "ANativeWindow_getFormat";
     fn geometry(window: u64, w: i32, h: i32, format: i32) -> i32 = "ANativeWindow_setBuffersGeometry";
     fn lock(window: u64, mut out: Buffer, dirty: u64) -> i32 = "ANativeWindow_lock";
