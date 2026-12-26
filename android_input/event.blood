@@ -1,0 +1,25 @@
+namespace android_input
+
+/// Convert one event from `android.drain`. Keep the original action.
+/// `android.Event` carries no motion button, state or wheel axes. Use zero
+/// for missing fields and Other for scroll rather than guessing a delta.
+pub fn event(e: android.Event) -> input.Event {
+    match e {
+        .Key { code, action, modifiers } => .Key {
+            code: code.to_u32(), phase: match action { 0 => .Down, 1 => .Up, _ => .Other }
+            state: modifiers.to_u32(), action: action.to_u32()
+        }
+        .Pointer { id, action, x, y } => {
+            let phase: input.Phase = match action & 255 {
+                0 | 5 | 11 => .Down
+                1 | 6 | 12 => .Up
+                2 | 7 => .Move
+                3 => .Cancel
+                9 => .Enter
+                10 => .Leave
+                _ => .Other
+            }
+            .Pointer { id, phase, x: x.to_f64(), y: y.to_f64(), button: 0, state: 0, action: action.to_u32() }
+        }
+    }
+}

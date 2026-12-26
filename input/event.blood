@@ -1,0 +1,22 @@
+namespace input
+
+/// Other preserves a native action that has no portable transition.
+@derive(Copy, Eq, Show)
+pub enum Phase { Down, Up, Move, Cancel, Enter, Leave, Other }
+
+/// Positions and sizes are in physical client pixels, positive right and down.
+/// Mouse id is zero. A touch id follows one contact until Up or Cancel.
+/// Scroll deltas are wheel steps, positive right and down, and can be fractional.
+/// Key codes, buttons, state masks and actions retain the source API's bits.
+/// Use Text for decoded Unicode scalars, not Key codes.
+@derive(Copy, Show)
+pub enum Event {
+    Redraw
+    Resize { width: u32, height: u32 }
+    Focus { active: bool }
+    Close
+    Pointer { id: i32, phase: Phase, x: f64, y: f64, button: u32, state: u32, action: u32 }
+    Scroll { x: f64, y: f64, dx: f64, dy: f64, button: u32, state: u32, action: u32 }
+    Key { code: u32, phase: Phase, state: u32, action: u32 }
+    Text { scalar: u32 }
+}

@@ -1,0 +1,19 @@
+namespace x11_input
+
+test "a wheel click scrolls once and preserves both native transitions" {
+    let press = event(.Button { x: -13, y: 7, button: 4, down: true, state: 1 })
+    assert press is .Scroll { x, y, dx, dy, button, state, action }
+        && x == -13.0 && y == 7.0 && dx == 0.0 && dy == -1.0
+        && button == 4 && state == 1 && action == 4
+    let release = event(.Button { x: -13, y: 7, button: 4, down: false, state: 2049 })
+    assert release is .Scroll { dx, dy, button, state, action, .. }
+        && dx == 0.0 && dy == 0.0 && button == 4 && state == 2049 && action == 5
+    let right = event(.Button { x: 0, y: 0, button: 7, down: true, state: 0 })
+    assert right is .Scroll { dx, dy, .. } && dx == 1.0 && dy == 0.0
+}
+
+test "releasing a side button outside the window is not a scroll" {
+    let release = event(.Button { x: 12, y: -7, button: 8, down: false, state: 0x101 })
+    assert release is .Pointer { x, y, phase, button, state, .. }
+        && x == 12.0 && y == -7.0 && phase == .Up && button == 8 && state == 0x101
+}
