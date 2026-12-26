@@ -4,13 +4,13 @@ test "a surrogate pair types one character but cannot span a change of focus" {
     let q = Queue {}
     q.receive(0x102, 0xd83c, 1)
     q.receive(0x102, 0xdf1f, 1)
-    assert q.events.pop_front() is .Some(.Text { scalar }) && scalar == 0x1f31f
+    assert q.events.pop_front() is .Some((.Text { scalar }, _)) && scalar == 0x1f31f
     q.receive(0x102, 0xd83c, 1)
     q.receive(0x08, 0, 0)
     q.receive(0x07, 0, 0)
     q.receive(0x102, 0xdf1f, 1)
-    assert q.events.pop_front() is .Some(.Focus { active }) && !active
-    assert q.events.pop_front() is .Some(.Focus { active }) && active
+    assert q.events.pop_front() is .Some((.Focus { active }, _)) && !active
+    assert q.events.pop_front() is .Some((.Focus { active }, _)) && active
     assert q.events.pop_front().is_none()
 }
 
@@ -19,14 +19,14 @@ test "losing capture cancels a drag outside the window but not a completed relea
     q.receive(0x201, 1, 0x0004_0010)
     q.receive(0x200, 1, 0xfff0_fffc)
     q.receive(0x215, 0, 0)
-    assert q.events.pop_front() is .Some(.Pointer { phase, .. }) && phase == .Down
-    assert q.events.pop_front() is .Some(.Pointer { phase, x, y, .. }) && phase == .Move && x == -4.0 && y == -16.0
-    assert q.events.pop_front() is .Some(.Pointer { phase, x, y, .. }) && phase == .Cancel && x == -4.0 && y == -16.0
+    assert q.events.pop_front() is .Some((.Pointer { phase, .. }, _)) && phase == .Down
+    assert q.events.pop_front() is .Some((.Pointer { phase, x, y, .. }, _)) && phase == .Move && x == -4.0 && y == -16.0
+    assert q.events.pop_front() is .Some((.Pointer { phase, x, y, .. }, _)) && phase == .Cancel && x == -4.0 && y == -16.0
     q.receive(0x201, 1, 0x0004_0010)
-    q.receive(0x202, 4, 0xfff0_fffc)
+    q.receive(0x202, 4, 0xfff0_fffc, input.Modifiers { shift: true })
     q.receive(0x215, 0, 0)
-    assert q.events.pop_front() is .Some(.Pointer { phase, .. }) && phase == .Down
-    assert q.events.pop_front() is .Some(.Pointer { phase, button, state, .. }) && phase == .Up && button == 1 && state == 4
+    assert q.events.pop_front() is .Some((.Pointer { phase, .. }, down)) && phase == .Down && !down.shift
+    assert q.events.pop_front() is .Some((.Pointer { phase, button, state, .. }, up)) && phase == .Up && button == 1 && state == 4 && up.shift
     assert q.events.pop_front().is_none()
 }
 

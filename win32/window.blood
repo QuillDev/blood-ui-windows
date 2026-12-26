@@ -100,9 +100,15 @@ pub fn Window.present(win: Window, pixels: [u32], width: u32, height: u32) -> bo
 
 /// Pumps the thread's windows. With wait=false, return None when this window has no input.
 pub fn Window.next(win: Window, wait: bool) -> Option<input.Event> needs { Win } {
+    win.next_with_modifiers(wait).map { move item => item.0 }
+}
+
+/// Same queue as next(). Key, text, pointer and wheel events include the modifiers
+/// held when Windows dispatched them. Window events have no modifiers.
+pub fn Window.next_with_modifiers(win: Window, wait: bool) -> Option<(input.Event, input.Modifiers)> needs { Win } {
     let m = Message {}
     loop {
-        let (event, stopped) = std.hot.with_box_mut<Queue, (Option<input.Event>, bool)>(win.queue) { mut q =>
+        let (event, stopped) = std.hot.with_box_mut<Queue, (Option<(input.Event, input.Modifiers)>, bool)>(win.queue) { mut q =>
             (q.events.pop_front(), q.stopped)
         }
         if event.is_some() || stopped { return event }
@@ -111,7 +117,7 @@ pub fn Window.next(win: Window, wait: bool) -> Option<input.Event> needs { Win }
                 // WM_QUIT belongs to the thread. Leave it for other windows or an outer pump.
                 std.hot.with_box_mut<Queue, ()>(win.queue) { mut q => q.stopped = true }
                 Win.quit(m.a.to_i32())
-                return .Some(.Close)
+                return .Some((.Close, input.Modifiers {}))
             }
             let _ = Win.translate(m)
             let _ = Win.dispatch(m)
