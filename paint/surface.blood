@@ -521,6 +521,37 @@ fn at_length(a: [f32; 2], b: [f32; 2], all: f32, part: f32) -> f32 {
     t
 }
 
+/// Bound a quadratic by short chords. On an interval of width 1/n the greatest
+/// distance from the chord on either axis is |a - 2b + c| / (4n²) on that axis.
+/// Overlapping boxes only narrow the scanline. Shade each pixel once on the original curve.
+@derive(Copy)
+struct Band { x: (u64, u64), y: (u64, u64) }
+fn stroke_bands(p: Surface, a: [f32; 2], b: [f32; 2], c: [f32; 2], pad: f32, n: u64) -> [Band; 32] {
+    let bands = [Band { x: (0, 0), y: (0, 0) }; 32]
+    if n < 2 { return bands }
+    let k = 0.25 / (n * n).to_f32()
+    let dx = pad + std.f32.abs(a[0] - 2.0 * b[0] + c[0]) * k
+    let dy = pad + std.f32.abs(a[1] - 2.0 * b[1] + c[1]) * k
+    let prev = a
+    for i in 0..n {
+        let next = curve(a, b, c, (i + 1).to_f32() / n.to_f32())
+        bands[i] = Band {
+            x: pixels_in(small(prev[0], next[0]) - dx, big(prev[0], next[0]) + dx, p.view.kx, p.w)
+            y: pixels_in(small(prev[1], next[1]) - dy, big(prev[1], next[1]) + dy, p.view.ky, p.h)
+        }
+        prev = next
+    }
+    bands
+}
+fn stroke_row(bands: [Band], row: u64, x: (u64, u64)) -> (u64, u64) {
+    let lo = x.1
+    let hi = x.0
+    for b in bands {
+        if row >= b.y.0 && row < b.y.1 { lo = std.num.min(lo, b.x.0); hi = std.num.max(hi, b.x.1) }
+    }
+    both(x, (lo, hi))
+}
+
 pub fn Surface.stroke(mut p: Surface, s: Stroke, clip: Clip) {
     let v = p.view
     let ctrl = four(s.ctrl)
@@ -551,9 +582,12 @@ pub fn Surface.stroke(mut p: Surface, s: Stroke, clip: Clip) {
         let a1 = ctrl[2] + sweep * arc[1]
         ([a[0] + end[0] * std.f32.cos(a0), a[1] + end[0] * std.f32.sin(a0)], [a[0] + end[0] * std.f32.cos(a1), a[1] + end[0] * std.f32.sin(a1)])
     } else { (curve(a, b, c, if bent { at_length(da, db, all, arc[0]) } else { arc[0] }), curve(a, b, c, if bent { at_length(da, db, all, arc[1]) } else { arc[1] })) }
+    let n = if circle || arc[0] < 0.0 || arc[1] > 1.0 || arc[1] < arc[0] { 0u64 } else { std.num.min(32u64, std.num.min(x.1 - x.0, y.1 - y.0) / 4) }
+    let bands = stroke_bands(p, a, b, c, pad, n)
     for j in y.0..y.1 {
         let py = (j.to_f32() + 0.5) / v.ky
-        for i in x.0..x.1 {
+        let row = if n > 1 { stroke_row(bands[0..n], j, x) } else { x }
+        for i in row.0..row.1 {
             let px = (i.to_f32() + 0.5) / v.kx
             let d: f32 = 0.0
             let t: f32 = 0.0
@@ -570,18 +604,20 @@ pub fn Surface.stroke(mut p: Surface, s: Stroke, clip: Clip) {
                 t = nearest(px, py, a, b, c)
                 let at = curve(a, b, c, t)
                 d = long(px - at[0], py - at[1])
-                if d > wide + aa { continue }
             }
+            // The nearest-point iteration can miss an endpoint on a folded curve. Check the round caps too.
+            let d0 = if round_ { long(px - ends.0[0], py - ends.0[1]) } else { d }
+            let d1 = if round_ { long(px - ends.1[0], py - ends.1[1]) } else { d }
+            d = small(d, small(d0, d1))
+            if d > wide + aa { continue }
             let raw = t
             if bent { t = if raw <= 0.0 { 0.0 } else if raw >= 1.0 { 1.0 } else { sat(length_to(da, db, raw) / all) } }
             if round_ {
-                let d0 = long(px - ends.0[0], py - ends.0[1])
-                let d1 = long(px - ends.1[0], py - ends.1[1])
                 if t < arc[0] || t > arc[1] {
                     d = small(d0, d1)
                     if d > wide + aa { continue }
                     t = if d0 <= d1 { arc[0] } else { arc[1] }
-                } else { d = small(d, small(d0, d1)) }
+                }
             } else {
                 if t < arc[0] || t > arc[1] { continue }
                 if !circle {
