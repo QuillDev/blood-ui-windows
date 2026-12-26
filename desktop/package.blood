@@ -1,0 +1,18 @@
+/// One window and event API for Windows and Linux/X11.
+Package {
+    name: "desktop"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "paint" }
+        Dep { name: "input" }
+        Dep { name: "presenter", allow_ffi: true }
+        Dep { name: "vulkan", allow_ffi: true }
+        Dep { name: "x11", allow_ffi: true }
+        Dep { name: "x11_text", allow_ffi: true }
+        Dep { name: "x11_vulkan", allow_ffi: true }
+        Dep { name: "win32", allow_ffi: true }
+        Dep { name: "win32_vulkan", allow_ffi: true }
+    ]
+}

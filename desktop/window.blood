@@ -1,0 +1,154 @@
+namespace desktop
+
+/// Only the native libraries for the build target are linked.
+pub bundle Host = { win32.Win, x11.Xlib, x11_text.Xkb, vulkan.Driver }
+
+@derive(Copy)
+pub struct Unavailable {}
+
+linear enum Native {
+    Windows(win32_vulkan.Window)
+    X11 { window: x11_vulkan.Window, keyboard: x11_text.Keyboard }
+}
+
+pub linear struct Window {
+    priv native: Native
+    priv pending: std.VecDeque<input.Event> = std.VecDeque.new<input.Event>()
+}
+
+/// Use on the opening thread. Initial client dimensions are in pixels.
+pub fn Window.open(title: str, w: u32, h: u32) -> Window needs { Host } fails { Unavailable } {
+    if std.os.target() is .Windows {
+        let win = win32_vulkan.Window.open(title, w, h) ?? fail Unavailable {}
+        return Window { native: .Windows(move win) }
+    } else if std.os.target() is .Linux {
+        provide { std.mem.Arena } {
+            let name = std.ffi.CStr.from_str(title) ?? fail Unavailable {}
+            let win = x11_vulkan.Window.open(name, w, h) ?? fail Unavailable {}
+            let _ = win.detectable_repeat(true)
+            let keyboard = x11_text.Keyboard.open(c"C.UTF-8")
+            return Window { native: .X11 { window: move win, keyboard: move keyboard } }
+        }
+    } else { fail Unavailable {} }
+}
+
+pub fn Window.close(move window: Window) needs { Host, std.Unsafe } {
+    let Window { native, .. } = window
+    match move native {
+        .Windows(win) => {
+            if std.os.target() is .Windows { win32_vulkan.Window.close(move win) } else { assert false }
+        }
+        .X11 { window: x, keyboard } => {
+            if std.os.target() is .Linux {
+                x11_text.Keyboard.close(move keyboard)
+                x11_vulkan.Window.close(move x)
+            } else { assert false }
+        }
+    }
+}
+
+/// None means nothing was shown. Handle queued events before retrying.
+pub fn Window.present(mut win: Window, frame: vulkan.Frame) -> Option<presenter.Backend> needs { Host, std.Unsafe } {
+    win.native.present(frame)
+}
+
+fn Native.present(mut n: Native, frame: vulkan.Frame) -> Option<presenter.Backend> needs { Host, std.Unsafe } {
+    let now = std.perf.now_ns()
+    match move n {
+        .Windows(w) => {
+            let result = if std.os.target() is .Windows { w.present(frame, now) } else { .None }
+            n = .Windows(move w)
+            result
+        }
+        .X11 { window, keyboard } => {
+            let result = if std.os.target() is .Linux { window.present(frame, now) } else { .None }
+            n = .X11 { window: move window, keyboard: move keyboard }
+            result
+        }
+    }
+}
+
+/// Physical client size. A minimized Windows window has no drawable area.
+pub fn Window.size(win: Window) -> Option<(u32, u32)> {
+    match win.native {
+        .Windows(w) => w.size()
+        .X11 { window, .. } => window.size()
+    }
+}
+
+/// Start a frame in physical pixels. Use scale() for point-based layout.
+pub fn Window.frame(win: Window) -> Option<vulkan.Frame> {
+    let .Some((w, h)) = win.size() else { return .None }
+    .Some(vulkan.Frame.new(w, h, 1.0))
+}
+
+/// Pixels per point, using the desktop Xft.dpi hint on X11.
+pub fn Window.scale(win: Window) -> f32 needs { Host } {
+    if std.os.target() is .Windows && win.native is .Windows(w) { return w.scale() }
+    if std.os.target() is .Linux && win.native is .X11 { window, .. } { return window.scale() }
+    1.0
+}
+
+/// Resolve a named key while handling a Key event from this window.
+pub fn Window.key(win: Window, e: input.Event) -> Option<input.Key> needs { Host } {
+    if std.os.target() is .Windows { return win32.key(e) }
+    if std.os.target() is .Linux && win.native is .X11 { window, .. } { return x11_text.key(window.native().0, e) }
+    .None
+}
+
+/// A key arrives before its decoded text. Poll with false, or block with true.
+pub fn Window.next(mut win: Window, wait: bool) -> Option<input.Event> needs { Host } {
+    if win.pending.pop_front() is .Some(e) { return .Some(e) }
+    win.native.next(wait, mut win.pending)
+}
+
+fn Native.next(mut n: Native, wait: bool, mut pending: std.VecDeque<input.Event>) -> Option<input.Event> needs { Host } {
+    match move n {
+        .Windows(w) => {
+            let event = if std.os.target() is .Windows { w.next(wait) } else { .None }
+            n = .Windows(move w)
+            event
+        }
+        .X11 { window, keyboard } => {
+            if std.os.target() is .Linux {
+                if window.next_input(wait) is .Some(raw) {
+                    keyboard.feed_input(window.native().0, raw) { e => pending.push_back(e) }
+                }
+            }
+            n = .X11 { window: move window, keyboard: move keyboard }
+            pending.pop_front()
+        }
+    }
+}
+
+/// Retained through device loss. Slots are zero-based, pixels are straight-alpha RGBA.
+pub fn Window.upload(mut win: Window, slot: u64, move picture: paint.Bitmap) -> bool {
+    win.native.update(.Upload { slot, picture: move picture })
+}
+pub fn Window.forget(mut win: Window, slot: u64) -> bool { win.native.update(.Forget(slot)) }
+/// A 2048 by 2048 grayscale glyph atlas supplied by the framework.
+pub fn Window.atlas(mut win: Window, move mask: Vec<u8>) -> bool { win.native.update(.Atlas(move mask)) }
+
+enum Update { Upload { slot: u64, picture: paint.Bitmap }, Forget(u64), Atlas(Vec<u8>) }
+fn Native.update(mut n: Native, move change: Update) -> bool {
+    match move n {
+        .Windows(w) => {
+            let ok = match move change {
+                .Upload { slot, picture } => w.upload(slot, move picture)
+                .Forget(slot) => w.forget(slot)
+                .Atlas(mask) => w.atlas(move mask)
+            }
+            n = .Windows(move w)
+            ok
+        }
+        .X11 { window, keyboard } => {
+            let ok = match move change {
+                .Upload { slot, picture } => window.upload(slot, move picture)
+                .Forget(slot) => window.forget(slot)
+                .Atlas(mask) => window.atlas(move mask)
+            }
+            n = .X11 { window: move window, keyboard: move keyboard }
+            ok
+        }
+    }
+}

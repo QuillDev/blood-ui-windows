@@ -2,11 +2,62 @@
 
 Native drawing and input in [Blood](https://github.com/anomalyco/blood). Use the portable packages without a UI toolkit, or use `host` with Blood’s `ui` on Windows.
 
-`ui` draws windows, buttons and text. On Windows its bottom layer is C, using DirectX 12. This replaces that layer with Blood code that calls Windows directly and draws with Vulkan, or on the processor when there is no Vulkan. Programs don't change.
+## One desktop app on Windows and Linux
 
-## Try it
+Use Blood 0.0.23 on a 64-bit target. Build with the Windows SDK or the Linux X11 and xkbcommon development libraries. The Vulkan loader is optional. The same drawing commands run on the CPU when the driver is missing or lost. A later frame retries Vulkan. No UI kit or Vulkan SDK is needed.
 
-You need Blood 0.0.23, and the Windows SDK.
+For a separate workspace, include `desktop`, `paint`, `input`, `recovery`, `presenter`, `vulkan`, `win32`, `win32_vulkan`, `x11`, `x11_input`, `x11_text` and `x11_vulkan`. Only the target's libraries are linked. Give the app `ffi: Ffi {}` and these dependencies:
+
+```
+deps: [
+    Dep { name: "desktop", allow_ffi: true }
+    Dep { name: "paint" }
+    Dep { name: "input" }
+]
+```
+
+Set the entry to `example.main`. Resize the window or press Escape to close it.
+
+```blood
+namespace example
+
+pub fn main() -> u8 {
+    provide { std.Unsafe } { provide { desktop.Host } {
+        let win = desktop.Window.open("Example", 640, 400) ?? return 1
+        defer desktop.Window.close(move win)
+        let redraw = true
+        loop {
+            if redraw {
+                redraw = false
+                if win.frame() is .Some(frame) {
+                    frame.clear(0x181828)
+                    if !frame.quad(paint.Quad {
+                        rect: std.simd.f32x4.from_array([24.0, 20.0, 160.0, 80.0])
+                        fill: std.simd.f32x4.from_array([0.125, 0.25, 0.875, 1.0]).to_f16()
+                    }, paint.Clip {}) { return 2 }
+                    redraw = win.present(frame).is_none()
+                }
+            }
+            let .Some(e) = win.next(!redraw) else { continue }
+            match e {
+                .Close => break
+                .Key { phase: .Down, .. } => { if win.key(e) == .Some(.Escape) { break } }
+                .Redraw | .Resize { .. } => redraw = true
+                _ => ()
+            }
+        }
+        0
+    } }
+}
+```
+
+Open, use and close a window on the same thread. `frame()` uses client pixels, as do pointer events. For a logical viewport use `vulkan.Frame.new(width_in_points, height_in_points, win.scale())` instead. The scale comes from the window DPI on Windows or the Xft.dpi desktop hint on X11. `present` returns the backend used, or `None` if nothing was shown. Process pending events before retrying.
+
+`next(true)` waits, `next(false)` polls. Use `Key` for shortcuts and `Text` for Unicode scalars. X11 uses XKB with UTF-8 Compose data and requests key repeat without synthetic releases. Neither desktop wrapper implements a full input method editor. `upload` and `forget` manage zero-based image slots with tightly packed RGBA bytes. `atlas` replaces a 2048×2048 grayscale glyph mask. The caller shapes the text. The renderer keeps the images and mask across driver changes.
+
+## Use Blood's ui on Windows
+
+`host` replaces the kit's C and DirectX 12 backend with Blood calling Windows directly. To build the two examples:
 
 ```
 blood pkg lock
@@ -15,8 +66,6 @@ blood build gallery --target x86_64-pc-windows-msvc -o gallery.exe
 ```
 
 `counter` is a window with one button. `gallery` is Blood's checklist example.
-
-## Use it
 
 Pin this repository as a submodule and list `host`, `paint`, `recovery` and `vulkan` as workspace members. The Windows calls require workspace access to `std.Unsafe`. Use one copy of the UI kit: either the example packages under `pkg` listed in `workspace.blood`, or a compatible kit such as `nako-blood-ui/kit` without a second Windows host. Depend on both `ui` and `host`:
 
@@ -62,9 +111,11 @@ if surface.begin(256, 160, (128, 80), 2.0, 0xff181828) {
 
 Call `begin` for each frame with its pixel size, size in points, scale and background. It clears the drawing on success and leaves the last frame intact on invalid dimensions or scale. The background and output use `0xAARRGGBB`, top row first. Draw quads, triangles, strokes, images and glyph masks in the order you want them layered. The caller supplies shaped glyphs, handles input and presents the pixels.
 
-## Open a Linux window
+## Use native windows directly
 
-For a framework-independent window, list `x11` in the workspace and add `Dep { name: "x11", allow_ffi: true }`. This uses libX11 directly, not the example kit. Build on 64-bit Linux with the X11 development library. Use `provide { std.Unsafe } { provide { x11.Xlib } { run() } }` from a local FFI-enabled entry point.
+On Windows, `win32.Window` accepts CPU pixels and returns `input.Event` directly. `win32_vulkan.Window` adds automatic fallback. On Linux, `x11_vulkan.Window` adds the same fallback to the raw X11 API below. Both wrappers use `presenter.Presenter`, which can also draw to a window you own.
+
+For an X11 window without a renderer, list `x11` in the workspace and add `Dep { name: "x11", allow_ffi: true }`. This uses libX11 directly, not the example kit. Build on 64-bit Linux with the X11 development library. Use `provide { std.Unsafe } { provide { x11.Xlib } { run() } }` from a local FFI-enabled entry point.
 
 ```blood
 fn run() needs { x11.Xlib, std.Unsafe } {
@@ -88,7 +139,7 @@ fn run() needs { x11.Xlib, std.Unsafe } {
 }
 ```
 
-`next(false)` polls instead of blocking. Events include focus, motion, raw button and key transitions. Pixels go to a 24-bit X11 display with 32-bit little-endian RGB storage. This is an opaque CPU path, not a full desktop shell: no text composition, clipboard, native Wayland or Linux GPU support yet.
+`next(false)` polls instead of blocking. Events include focus, motion, raw button and key transitions. Pixels go to a 24-bit X11 display with 32-bit little-endian RGB storage. For hover transitions too, use `next_input` with `x11_input.translate` or `x11_text.Keyboard.feed_input`. This is X11, not native Wayland.
 
 ## Draw on Android
 
@@ -102,11 +153,15 @@ blood build touch --target android-arm64 --emit cdylib -o libtouch.so
 
 Package the result at `lib/arm64-v8a/libtouch.so` in an APK with `touch/AndroidManifest.xml`, then align and sign it with Android build tools.
 
-For your own app, include `android` and `paint` as workspace members. Allow FFI for `android` and link `android` in the app package, as in `touch/package.blood`. `android.start` installs the window and input callbacks and stores your context on the activity. Keep it until the activity is destroyed, not just until the window goes away. `android.present` draws a CPU frame on the current window. `android.drain` delivers raw pointer and key events on the main looper. Return false for keys the system should handle.
+Use `touch/package.blood` as the app dependency and link example. Include `android`, `android_vulkan`, `paint`, `presenter`, `recovery` and `vulkan`. `android.start` installs the callbacks. Keep one `android_vulkan.Renderer` per activity, call `present` on the current window, `detach` before the window goes away and `close` when the activity is destroyed. Images and the glyph mask survive window replacement. After Android locks a window for CPU drawing, Vulkan recovery waits for a new window.
 
-This is a basic synchronous drawing path, not a replacement for a full mobile shell. No Android Vulkan, text composition or accessibility integration yet.
+`android.present` and `android.drain` are the CPU and raw input paths. For portable events add `input` and `android_input`, use `android_input.drain` and return false for keys the system should handle. The example doesn't provide mobile text composition or accessibility.
 
-## What works on Windows
+## Present on Apple platforms
+
+`metal.Presenter` takes a live, dedicated `CAMetalLayer` and submits the CPU renderer's pixels with a Metal blit. Run on the main thread and link Metal, QuartzCore and libobjc. This is not GPU shape rendering. Only cross-linked builds have been checked, not a live Apple display.
+
+## What works in the Windows ui adapter
 
 Client-drawn frames support native move, resize, minimize, maximize and restore. `WM_DROPFILES` supplies escaped file URLs at drop time. Mouse input includes right and middle buttons, leave events and precise wheel deltas.
 
@@ -127,9 +182,9 @@ Panels, overlays, and windows that ignore the mouse let the desktop show through
 - It has had one quick try by hand on a real Windows PC, where it seemed to work. The comparisons above were all made under Wine.
 - Windows' backdrop showing through an ordinary window is written but untested, because Wine has no backdrop.
 - An ordinary window whose first frame is solid stays solid. The C host lets it change later.
-- Starting over after losing the graphics card is written but untested.
+- Fallback and recovery have been exercised with injected faults, not a physical driver reset.
 - Pressing things from a screen reader is written but untested, because Wine can't do it.
-- Only 64-bit Intel and AMD.
+- The Windows adapter has only been checked on x86-64.
 
 The C host doesn't do glass, full-colour icons or haptics on Windows, and neither does this.
 
