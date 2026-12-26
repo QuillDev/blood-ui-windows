@@ -30,3 +30,14 @@ pub fn event(e: x11.Event) -> input.Event {
         }
     }
 }
+
+/// Pass the result of `next_input` on an X11 window, with or without Vulkan.
+pub fn translate(e: x11.Input) -> input.Event {
+    match e {
+        .Raw(raw) => event(raw)
+        .Crossing { entered, x, y, state } => .Pointer {
+            id: 0, phase: if entered { .Enter } else { .Leave }, x: x.to_f64(), y: y.to_f64()
+            button: 0, state, action: if entered { 7 } else { 8 }
+        }
+    }
+}

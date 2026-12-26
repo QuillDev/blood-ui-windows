@@ -1,7 +1,7 @@
 namespace x11
 
-// Key and button press/release, pointer motion, exposure, structure and focus.
-const EVENTS: u64 = 1 | 2 | 4 | 8 | (1 << 6) | (1 << 15) | (1 << 17) | (1 << 21)
+// Key and button press/release, pointer enter/leave and motion, exposure, structure and focus.
+const EVENTS: u64 = 1 | 2 | 4 | 8 | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 15) | (1 << 17) | (1 << 21)
 
 /// Pointer coordinates are relative to the client in physical pixels. Codes, button
 /// numbers (including wheel buttons 4-7) and modifier masks are native X11 values.
@@ -16,8 +16,26 @@ pub enum Event {
     Close
 }
 
-/// XEvent is a union padded to 24 longs. Input events share the same prefix
-/// through state. On little-endian LP64 each pair of ints occupies one long.
+/// The usual events plus changes in pointer hover, in queue order.
+@derive(Copy, Eq, Show)
+pub enum Input {
+    Raw(Event)
+    Crossing { entered: bool, x: i32, y: i32, state: u32 }
+}
+
+/// XCrossingEvent shares coordinates with XMotionEvent but not its state offset.
+fn crossing(e: [u64; 24]) -> Option<Input> {
+    let kind = e[0].to_u32()
+    if kind != 7 && kind != 8 { return .None }
+    let mode = e[10].to_u32()
+    let detail = e[10] >> 32
+    // Ignore child boundaries and synthetic entry to / exit from a grab window.
+    // A real drag-out already sent Leave. Keep Enter on release from another window.
+    if detail == 2 || (kind == 7 && mode == 1) || (kind == 8 && mode == 2) { return .None }
+    .Some(.Crossing { entered: kind == 7, x: e[8].to_i32(), y: (e[8] >> 32).to_i32(), state: e[12].to_u32() })
+}
+
+/// XEvent is a union padded to 24 longs. On little-endian LP64 each pair of ints occupies one long.
 fn decode(e: [u64; 24], protocols: u64, delete: u64) -> Option<Event> {
     let kind = e[0].to_u32()
     match kind {

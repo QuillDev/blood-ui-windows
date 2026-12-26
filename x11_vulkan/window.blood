@@ -22,10 +22,18 @@ pub fn Window.open(title: std.ffi.CStr, w: u32, h: u32) -> Window needs { x11.Xl
 pub fn Window.native(win: Window) -> (u64, u64) { win.window.native() }
 
 pub fn Window.next(mut win: Window, wait: bool) -> Option<x11.Event> needs { x11.Xlib } {
+    while win.next_input(wait) is .Some(input) {
+        if input is .Raw(event) { return .Some(event) }
+    }
+    .None
+}
+
+/// Like `next`, but also report when the pointer enters or leaves the window.
+pub fn Window.next_input(mut win: Window, wait: bool) -> Option<x11.Input> needs { x11.Xlib } {
     if win.status == .Closed { return .None }
-    let event: Option<x11.Event> = if win.status == .Destroyed { .Some(.Close) } else { win.window.next(wait) }
-    if event is .Some(.Close) { win.status = .Closed }
-    if event is .Some(.Resize { width, height }) {
+    let event: Option<x11.Input> = if win.status == .Destroyed { .Some(.Raw(.Close)) } else { win.window.next_input(wait) }
+    if event is .Some(.Raw(.Close)) { win.status = .Closed }
+    if event is .Some(.Raw(.Resize { width, height })) {
         win.width = width
         win.height = height
     }

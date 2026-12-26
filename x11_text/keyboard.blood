@@ -37,9 +37,14 @@ pub fn Keyboard.close(move keyboard: Keyboard) needs { Xkb } {
 /// Pass the live window's display (`win.native().0`) and each event in order.
 /// Emit the original portable event, then any Unicode text it produced.
 pub fn Keyboard.feed(k: Keyboard, display: u64, raw: x11.Event, emit: |input.Event| -> () from { emit }) needs { Xkb } {
+    k.feed_input(display, .Raw(raw), emit)
+}
+
+/// Like `feed`, for windows using `next_input` to track pointer enter and leave.
+pub fn Keyboard.feed_input(k: Keyboard, display: u64, e: x11.Input, emit: |input.Event| -> () from { emit }) needs { Xkb } {
     // Resolve before calling the app, which may close its display.
-    let text = k.typed(display, raw)
-    emit(x11_input.event(raw))
+    let text = if e is .Raw(raw) { k.typed(display, raw) } else { "" }
+    emit(x11_input.translate(e))
     for scalar in text.chars() {
         if scalar >= 32 && (scalar < 127 || scalar >= 160) { emit(.Text { scalar }) }
     }
