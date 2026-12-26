@@ -1,0 +1,14 @@
+/// A Win32 window with Vulkan presentation and GDI fallback.
+Package {
+    name: "win32_vulkan"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "win32", allow_ffi: true }
+        Dep { name: "input" }
+        Dep { name: "paint" }
+        Dep { name: "vulkan", allow_ffi: true }
+        Dep { name: "presenter", allow_ffi: true }
+    ]
+}

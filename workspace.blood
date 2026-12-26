@@ -10,6 +10,7 @@ Workspace {
         "android_input",
         "android_vulkan",
         "win32",
+        "win32_vulkan",
         "x11_text",
         "metal",
     ]

@@ -1,0 +1,39 @@
+namespace win32_vulkan
+
+/// Use on the opening thread. The device is opened lazily on the first draw.
+pub linear struct Window {
+    priv window: win32.Window
+    priv renderer: presenter.Presenter
+}
+
+pub fn Window.open(title: str, width: u32, height: u32) -> Window needs { win32.Win } fails { win32.Unavailable } {
+    let window = win32.Window.open(title, width, height)?
+    Window { window: move window, renderer: presenter.Presenter.new() }
+}
+
+pub fn Window.close(move win: Window) needs { win32.Win, std.Unsafe, vulkan.Driver } {
+    let Window { window, renderer } = win
+    presenter.Presenter.close(move renderer)
+    win32.Window.close(move window)
+}
+
+/// Borrow the module and window handles until close.
+pub fn Window.native(win: Window) -> (u64, u64) { win.window.native() }
+pub fn Window.size(win: Window) -> Option<(u32, u32)> { win.window.size() }
+pub fn Window.scale(win: Window) -> f32 needs { win32.Win } { win.window.scale() }
+pub fn Window.next(win: Window, wait: bool) -> Option<input.Event> needs { win32.Win } { win.window.next(wait) }
+
+pub fn Window.upload(mut win: Window, slot: u64, move picture: paint.Bitmap) -> bool {
+    win.renderer.upload(slot, move picture)
+}
+pub fn Window.forget(mut win: Window, slot: u64) -> bool { win.renderer.forget(slot) }
+pub fn Window.atlas(mut win: Window, move mask: Vec<u8>) -> bool { win.renderer.atlas(move mask) }
+
+/// Pass monotonic nanoseconds for device recovery. None means no frame was shown.
+pub fn Window.present(mut win: Window, frame: vulkan.Frame, now_ns: u64) -> Option<presenter.Backend> needs { win32.Win, std.Unsafe, vulkan.Driver } {
+    let .Some((width, height)) = win.window.size() else { return .None }
+    let (instance, window) = win.window.native()
+    let shown = win.renderer.present(.Win32 { instance, window }, frame, width, height, now_ns)
+    if shown is .Some(.Cpu) && !win.window.present(win.renderer.pixels(), width, height) { return .None }
+    shown
+}
