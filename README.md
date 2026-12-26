@@ -80,7 +80,7 @@ Dep { name: "host", allow_ffi: true }
 
 For a native window you already own, include `paint` and `vulkan`. The app needs `ffi: Ffi {}`, `Dep { name: "vulkan", allow_ffi: true }` and `Dep { name: "paint" }`. Provide `std.Unsafe` and `vulkan.Driver` at entry. No UI library or Vulkan SDK is required.
 
-Open one `vulkan.Device` with `.Win32 { instance, window }`, `.Xlib { display, window }`, `.Android { window }` or `.Offscreen`. Keep the native handles alive until `vulkan.Device.close(move device)`. Use a 64-bit target. On X11 initialize Xlib threading before opening the display.
+Open one `vulkan.Device` with `.Win32 { instance, window }`, `.Xlib { display, window }`, `.Xcb { connection, window }`, `.Wayland { display, surface }`, `.Android { window }` or `.Offscreen`. Keep the native handles alive until `vulkan.Device.close(move device)`. Use a 64-bit target. For `.Xlib`, initialize Xlib threading before opening the display. For `.Xcb`, pass an `xcb_connection_t*` and a 32-bit window ID. For `.Wayland`, pass a `wl_display*` and its configured `wl_surface*`. The XCB and Wayland targets also work with `presenter.Presenter.present`.
 
 ```blood
 let frame = vulkan.Frame.new(128, 80, 2.0)

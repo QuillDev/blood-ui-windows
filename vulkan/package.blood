@@ -1,4 +1,4 @@
-/// Vulkan on 64-bit Windows, X11 and Android, loaded only when requested.
+/// Vulkan on 64-bit Windows, X11, Wayland and Android, loaded only when requested.
 Package {
     name: "vulkan"
     version: "0.1.0"
