@@ -221,11 +221,29 @@ pub fn Frame.draw_with(f: Frame, mut p: paint.Surface, w: u32, h: u32, pictures:
 }
 
 /// Import pre-batched commands. The ranges and buffer sizes must fit the same
-/// limits as individual appends. No caller-provided length reaches mapped memory unchecked.
+/// limits as individual appends. Every indexed clip must belong to this frame.
+/// No clip: clear flag 32 on quads and images, use 0xffff in the low half of
+/// glyph clip_ix or 0xffff_ffff in the first stroke or triangle metadata lane.
 pub fn Frame.batched(w: u32, h: u32, scale: f32, move quads: Vec<QuadInst>, move tris: Vec<TriInst>,
     move strokes: Vec<StrokeInst>, move glyphs: Vec<GlyphInst>, move images: Vec<ImageInst>,
     move clips: Vec<ClipRect>, move steps: Vec<Step>) -> Option<Frame> {
     if quads.len() > MOST_QUADS || tris.len() > MOST_TRIS || strokes.len() > MOST_STROKES || glyphs.len() > MOST_GLYPHS || images.len() > MOST_IMAGES || clips.len() > MOST_CLIPS { return .None }
+    // The GPU buffer holds MOST_CLIPS entries, including stale slots beyond this upload.
+    let count = clips.len().to_u32()
+    for q in quads { if q.flags & 32 != 0 && q.flags >> 16 >= count { return .None } }
+    for m in images { if m.flags & 32 != 0 && m.flags >> 16 >= count { return .None } }
+    for g in glyphs {
+        let ix = g.clip_ix & 0xffff
+        if ix != 0xffff && ix >= count { return .None }
+    }
+    for t in tris {
+        let ix = std.simd.u32x4.to_array(t.meta)[0]
+        if ix != NONE && ix >= count { return .None }
+    }
+    for s in strokes {
+        let ix = std.simd.u32x4.to_array(s.meta)[0]
+        if ix != NONE && ix >= count { return .None }
+    }
     let lengths = [quads.len(), quads.len(), tris.len(), glyphs.len(), strokes.len(), images.len()]
     for s in steps {
         if s.what >= lengths.len() || s.from > s.to || s.to > lengths[s.what] || s.slot >= PICTURES + OUTSIDE { return .None }
