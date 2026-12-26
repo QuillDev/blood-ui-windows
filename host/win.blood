@@ -146,6 +146,7 @@ pub shareable extern service Win {
     @target(os: "windows") fn gdi_flush() -> i32 = "GdiFlush";
     @target(os: "windows") fn blit(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, fx: i32, fy: i32, how: u32) -> i32 = "BitBlt";
     @target(os: "windows") fn update_layered(w: u64, screen: u64, at: u64, size: Point, from: u64, corner: Point, key: u32, mut mix: u32, how: u32) -> i32 = "UpdateLayeredWindow";
+    @target(os: "windows") fn update_area(w: u64, info: u64) -> i32 = "UpdateLayeredWindowIndirect";
     @target(os: "windows") fn wait_screen() -> i32 = "DwmFlush";
     @target(os: "windows") fn setting(@ptr name: [u16], @ptr mut out: [u16], n: u32) -> u32 = "GetEnvironmentVariableW";
     @target(os: "windows") fn command_line() -> u64 = "GetCommandLineW";

@@ -14,7 +14,7 @@ Package {
             "DragAcceptFiles", "DragQueryFileW", "DragQueryPoint", "DragFinish"
             "ShowWindow", "UpdateWindow", "SetWindowPos", "SetWindowTextW", "AdjustWindowRectExForDpi", "GetClientRect", "GetWindowRect", "GetDpiForWindow"
             "SetProcessDpiAwarenessContext", "GetWindowPlacement", "SetWindowPlacement", "IsIconic", "IsZoomed", "GetForegroundWindow", "SetWindowDisplayAffinity"
-            "UpdateLayeredWindow", "GetDC", "ReleaseDC", "CreateCompatibleDC", "DeleteDC", "CreateDIBSection", "SelectObject", "DeleteObject", "GdiFlush", "BitBlt", "ValidateRect", "PeekMessageW", "TranslateMessage", "DispatchMessageW", "PostMessageW", "MsgWaitForMultipleObjectsEx"
+            "UpdateLayeredWindow", "UpdateLayeredWindowIndirect", "GetDC", "ReleaseDC", "CreateCompatibleDC", "DeleteDC", "CreateDIBSection", "SelectObject", "DeleteObject", "GdiFlush", "BitBlt", "ValidateRect", "PeekMessageW", "TranslateMessage", "DispatchMessageW", "PostMessageW", "MsgWaitForMultipleObjectsEx"
             "GetKeyState", "GetKeyboardState", "GetKeyboardLayout", "ToUnicodeEx", "MapVirtualKeyW", "SetCapture", "GetCapture", "ReleaseCapture", "TrackMouseEvent"
             "LoadCursorW", "SetCursor", "GetCursorPos", "RegisterHotKey", "UnregisterHotKey", "MonitorFrom*", "GetMonitorInfoW", "GetDpiForMonitor", "DwmSetWindowAttribute", "DwmExtendFrameIntoClientArea", "DwmFlush", "GetEnvironmentVariableW"
             "OpenClipboard", "CloseClipboard", "EmptyClipboard", "SetClipboardData", "GetClipboardData", "Global*", "Imm*"

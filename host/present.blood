@@ -34,7 +34,8 @@ fn Host.take_gpu(h: Host, drawing: bool = false) -> Option<Gpu> needs { std.Unsa
     if s.gpu != 0 { return .Some(std.hot.box_take<Gpu>(s.gpu)) }
     if s.recovery.retry_at != 0 && (!drawing || now() < s.recovery.retry_at) { return .None }
     if asked_for_plain() { h.edit { mut s => s.recovery.retry_at = std.u64.MAX }; return .None }
-    let g = Gpu.open(s.window) ?? { h.lost_gpu(); return .None }
+    // Layered windows only present through GDI. A Vulkan surface on the same window can clip newly visible pixels.
+    let g = Gpu.open(if s.layered { 0 } else { s.window }) ?? { h.lost_gpu(); return .None }
     if s.plain != 0 {
         let p = std.hot.box_take<Plain>(s.plain)
         defer std.hot.box_put<Plain>(s.plain, move p)
