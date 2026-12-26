@@ -104,7 +104,7 @@ fn Host.draw(h: Host, mut f: Frame, mut t: Text, shown: bool) -> bool needs { st
     let at = h.plain_box()
     let p = std.hot.box_take<Plain>(at)
     defer std.hot.box_put<Plain>(at, move p)
-    f.see = shown
+    f.see = shown && s.solid != .Yes
     p.render(f, t.atlas, w, tall) && (!shown || h.show(0, w, tall, p.surface.pixels()))
 }
 
