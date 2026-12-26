@@ -10,7 +10,7 @@ struct Run {
 struct Sheet { glyphs: Vec<ui.engine.GlyphInst>, keys: Vec<u32>, clips: Vec<ui.engine.ClipRect> }
 /// What every letter of a run shares.
 @derive(Copy)
-struct Pen { color: simd<f16, 4>, clip: u32, key: u32, dx: f32, dy: f32, loose: f32 }
+struct Pen { shade: u8, color: simd<f16, 4>, clip: u32, key: u32, dx: f32, dy: f32, loose: f32 }
 
 fn four(v: simd<f32, 4>) -> [f32; 4] { std.simd.f32x4.to_array(v) }
 fn finite(v: [f32]) -> bool {
@@ -87,16 +87,18 @@ fn Text.icon_run(mut t: Text, r: ui.engine.IconRun, bytes: [u8], clips: [ui.engi
 }
 
 fn Text.letter(mut t: Text, mut p: Sheet, pen: Pen, mut l: Letter, x: f32, base: f32) needs { std.Unsafe, Win } {
-    if p.glyphs.len() >= MOST_GLYPHS || !std.f32.is_finite(x) || !std.f32.is_finite(base) { return }
-    let whole_x = std.f32.floor(x)
-    let quarter = std.num.min(((x - whole_x) * 4.0).to_u64(), 3)
+    let snapped = std.f32.round(x * 4.0) * 0.25
+    if p.glyphs.len() >= MOST_GLYPHS || !std.f32.is_finite(snapped) || !std.f32.is_finite(base) { return }
+    let whole_x = std.f32.floor(snapped)
+    let quarter = ((snapped - whole_x) * 4.0).to_u64()
+    if l.shade != pen.shade { l.shade = pen.shade; l.spots = [0, 0, 0, 0] }
     if l.spots[quarter] == 0 { l.spots[quarter] = t.spot(l, quarter) }
     let s = t.spots[l.spots[quarter].to_u64()]
     if !s.any { return }
     let y = std.f32.round(base - l.y)
     let at = [whole_x + s.left, y + s.top]
     if pen.dx != 0.0 || pen.dy != 0.0 || pen.loose != 0.0 {
-        at = [at[0] + pen.dx + pen.loose * (x - whole_x - 0.25 * quarter.to_f32()), at[1] + pen.dy + pen.loose * (base - l.y - y)]
+        at = [at[0] + pen.dx + pen.loose * (x - snapped), at[1] + pen.dy + pen.loose * (base - l.y - y)]
     }
     p.glyphs.push(ui.engine.GlyphInst { pos: std.simd.f32x2.from_array(at), color: pen.color, size: s.size, uv_pos: s.uv, uv_size: s.uv_size, clip_ix: pen.clip })
     p.keys.push(pen.key)
@@ -155,6 +157,7 @@ fn Text.place(mut t: Text, mut p: Sheet, r: Run, text: [u8]) needs { std.Unsafe,
     let on: u32 = if r.align & 16 != 0 { 1 } else if r.align & 32 != 0 { 2 } else { 0 }
     let a = r.rgba[3].to_f32() / 255.0
     let pen = Pen {
+        shade: ink_shade(r.rgba)
         color: std.simd.f32x4.from_array([ui.srgb_u8_to_linear(r.rgba[0]) * a, ui.srgb_u8_to_linear(r.rgba[1]) * a, ui.srgb_u8_to_linear(r.rgba[2]) * a, a]).to_f16()
         clip: clip | (on << 30), key: r.key, dx: r.shift[0] * k, dy: r.shift[1] * k, loose: r.loose
     }
