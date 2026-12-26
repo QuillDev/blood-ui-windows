@@ -88,7 +88,13 @@ pub fn Window.scale(win: Window) -> f32 { win.queue.scale.to_f32() }
 /// unavailable at open, the window copies frames to a Core Graphics image.
 pub fn Window.present(mut win: Window, pixels: [u32], width: u32, height: u32) -> bool needs { AppKit, metal.Metal } {
     let .Some((w, h)) = win.size() else { return false }
-    width == w && height == h && present_frame(mut win.renderer, win.layer, pixels, w, h)
+    width == w && height == h && present_pixels(mut win.renderer, win.layer, pixels, w, h)
+}
+
+/// Replay a recorded frame on the same layer as raw pixel submissions.
+pub fn Window.present_frame(mut win: Window, frame: vulkan.Frame, mut resources: presenter.Resources, mut surface: paint.Surface) -> Option<presenter.Backend> needs { AppKit, metal.Metal } {
+    let .Some((w, h)) = win.size() else { return .None }
+    draw(mut win.renderer, win.layer, frame, mut resources, mut surface, w, h)
 }
 
 priv fn Window.bounds(win: Window) -> Rect needs { AppKit } {

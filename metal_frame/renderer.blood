@@ -37,20 +37,19 @@ pub fn Renderer.upload(mut r: Renderer, slot: u64, move picture: paint.Bitmap) -
 pub fn Renderer.forget(mut r: Renderer, slot: u64) -> bool { r.resources.forget(slot) }
 pub fn Renderer.atlas(mut r: Renderer, move mask: Vec<u8>) -> bool { r.resources.atlas(move mask) }
 
-/// Rasterize in software and submit a Metal blit to the layer, in physical pixels.
-/// None means no frame was submitted. The caller may retry the same frame.
+/// Draw in physical pixels. None means no frame was submitted.
 pub fn Renderer.present(mut r: Renderer, frame: vulkan.Frame, width: u32, height: u32) -> Option<presenter.Backend> needs { metal.Metal } {
-    if r.output.is_none() || !r.resources.draw(frame, mut r.surface, width, height) { return .None }
-    submit(mut r.output, r.surface.pixels(), width, height)
+    submit(mut r.output, frame, mut r.resources, mut r.surface, width, height)
 }
 
-priv fn submit(mut output: Option<metal.Presenter>, pixels: [u32], w: u32, h: u32) -> Option<presenter.Backend> needs { metal.Metal } {
+priv fn submit(mut output: Option<metal.Presenter>, frame: vulkan.Frame, mut resources: presenter.Resources,
+    mut surface: paint.Surface, width: u32, height: u32) -> Option<presenter.Backend> needs { metal.Metal } {
     match move output {
         .None => { output = .None; .None }
         .Some(p) => {
-            let shown = p.present(pixels, w, h)
+            let shown = p.present_frame(frame, mut resources, mut surface, width, height)
             output = .Some(move p)
-            if shown { .Some(.Cpu) } else { .None }
+            shown
         }
     }
 }

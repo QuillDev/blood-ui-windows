@@ -46,9 +46,53 @@ pub extern service Metal {
     @objc("commit") priv fn commit(commands: Object);
     @objc("waitUntilCompleted") priv fn wait(commands: Object);
     @objc("status") priv fn status(commands: Object) -> u64;
+
+    @objc_class("NSString") priv fn string() -> Object;
+    @objc("stringWithCharacters:length:") priv fn text(cls: Object, @ptr units: [u16], n: u64) -> Object;
+    @objc("new") priv fn make(cls: Object) -> Option<Object>;
+    @objc_class("MTLCompileOptions") priv fn options() -> Object;
+    @objc("setFastMathEnabled:") priv fn fast(options: Object, enabled: u8);
+    @objc("newLibraryWithSource:options:error:") priv fn library(device: Object, source: Object, options: Object, error: u64) -> Option<Object>;
+    @objc("newFunctionWithName:") priv fn function(library: Object, name: Object) -> Option<Object>;
+    @objc_class("MTLRenderPipelineDescriptor") priv fn pipeline_desc() -> Object;
+    @objc("setVertexFunction:") priv fn vertex(desc: Object, function: Object);
+    @objc("setFragmentFunction:") priv fn fragment(desc: Object, function: Object);
+    @objc("colorAttachments") priv fn colors(desc: Object) -> Object;
+    @objc("objectAtIndexedSubscript:") priv fn at(list: Object, index: u64) -> Object;
+    @objc("setBlendingEnabled:") priv fn blend(color: Object, enabled: u8);
+    @objc("setSourceRGBBlendFactor:") priv fn src_rgb(color: Object, value: u64);
+    @objc("setSourceAlphaBlendFactor:") priv fn src_alpha(color: Object, value: u64);
+    @objc("setDestinationRGBBlendFactor:") priv fn dst_rgb(color: Object, value: u64);
+    @objc("setDestinationAlphaBlendFactor:") priv fn dst_alpha(color: Object, value: u64);
+    @objc("newRenderPipelineStateWithDescriptor:error:") priv fn pipeline(device: Object, desc: Object, error: u64) -> Option<Object>;
+
+    @objc_class("MTLTextureDescriptor") priv fn texture_desc() -> Object;
+    @objc("texture2DDescriptorWithPixelFormat:width:height:mipmapped:") priv fn two_d(cls: Object, format: u64, w: u64, h: u64, mipmaps: u8) -> Object;
+    @objc("newTextureWithDescriptor:") priv fn allocate(device: Object, desc: Object) -> Option<Object>;
+    @objc("replaceRegion:mipmapLevel:withBytes:bytesPerRow:") priv fn replace(tex: Object, move area: Region, level: u64, @ptr bytes: [u8], row: u64);
+
+    @objc_class("MTLRenderPassDescriptor") priv fn pass_desc() -> Object;
+    @objc("renderPassDescriptor") priv fn pass(cls: Object) -> Object;
+    @objc("setTexture:") priv fn target(color: Object, texture: Object);
+    @objc("setLoadAction:") priv fn load(color: Object, action: u64);
+    @objc("setStoreAction:") priv fn store(color: Object, action: u64);
+    @objc("setClearColor:") priv fn clear(color: Object, move value: Clear);
+    @objc("renderCommandEncoderWithDescriptor:") priv fn render(commands: Object, pass: Object) -> Option<Object>;
+    @objc("setRenderPipelineState:") priv fn select_pipeline(encoder: Object, pipeline: Object);
+    @objc("setVertexBuffer:offset:atIndex:") priv fn verts(encoder: Object, buffer: Object, offset: u64, slot: u64);
+    @objc("setFragmentBuffer:offset:atIndex:") priv fn frags(encoder: Object, buffer: Object, offset: u64, slot: u64);
+    @objc("setVertexBytes:length:atIndex:") priv fn vertex_bytes(encoder: Object, @ptr data: [u32], length: u64, slot: u64);
+    @objc("setFragmentBytes:length:atIndex:") priv fn fragment_bytes(encoder: Object, @ptr data: [u32], length: u64, slot: u64);
+    @objc("setFragmentTexture:atIndex:") priv fn bind(encoder: Object, texture: Object, slot: u64);
+    @objc("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:") priv fn draw(encoder: Object, kind: u64, first: u64, count: u64, instances: u64, base: u64);
+    @objc("newBufferWithBytes:length:options:") priv fn quads(device: Object, @ptr data: [vulkan.QuadInst], bytes: u64, options: u64) -> Option<Object>;
+    @objc("newBufferWithBytes:length:options:") priv fn tris(device: Object, @ptr data: [vulkan.TriInst], bytes: u64, options: u64) -> Option<Object>;
+    @objc("newBufferWithBytes:length:options:") priv fn strokes(device: Object, @ptr data: [vulkan.StrokeInst], bytes: u64, options: u64) -> Option<Object>;
+    @objc("newBufferWithBytes:length:options:") priv fn glyphs(device: Object, @ptr data: [vulkan.GlyphInst], bytes: u64, options: u64) -> Option<Object>;
+    @objc("newBufferWithBytes:length:options:") priv fn images(device: Object, @ptr data: [vulkan.ImageInst], bytes: u64, options: u64) -> Option<Object>;
+    @objc("newBufferWithBytes:length:options:") priv fn clips(device: Object, @ptr data: [vulkan.ClipRect], bytes: u64, options: u64) -> Option<Object>;
 }
 
-const BGRA8_UNORM: u64 = 80
 const WRITE_COMBINED: u64 = 1
 const COMPLETED: u64 = 4
 
@@ -70,6 +114,7 @@ pub linear struct Presenter {
     priv limit: u64
     priv width: u32 = 0, priv height: u32 = 0
     priv uploads: [Upload; 2] = [Upload {}; 2]
+    priv draw: Draw = Draw {}
     priv next: u64 = 0
 }
 
@@ -87,14 +132,14 @@ pub fn Presenter.open(layer: u64) -> Presenter needs { Metal } fails { Unavailab
     errdefer Metal.release(device)
     let queue = Metal.queue(device) ?? fail Unavailable {}
     Metal.set_device(target, device)
-    Metal.set_format(target, BGRA8_UNORM)
+    Metal.set_format(target, BGRA_SRGB)
     Metal.framebuffer_only(target, 0)
     Metal.transactional(target, 0)
     Presenter { layer: Metal.retain(target), device, queue, limit: Metal.limit(device) }
 }
 
 /// Wait only before overwriting a buffer the GPU may still be reading.
-priv fn Upload.finish(mut slot: Upload) -> bool needs { Metal } {
+fn Upload.finish(mut slot: Upload) -> bool needs { Metal } {
     let .Some(commands) = slot.pending else { return true }
     slot.pending = .None
     Metal.wait(commands)
@@ -104,11 +149,12 @@ priv fn Upload.finish(mut slot: Upload) -> bool needs { Metal } {
 }
 
 pub fn Presenter.close(move p: Presenter) needs { Metal } {
-    let Presenter { layer, device, queue, uploads, .. } = p
+    let Presenter { layer, device, queue, uploads, draw, .. } = p
     for slot in mut uploads {
         let _ = slot.finish()
         if slot.buffer is .Some(buffer) { Metal.release(buffer) }
     }
+    draw.release()
     Metal.release(queue)
     Metal.release(device)
     Metal.release(layer)
@@ -150,22 +196,31 @@ pub fn Presenter.present(mut p: Presenter, pixels: [u32], width: u32, height: u3
     defer Metal.drain(pool)
     let i = p.next
     let buffer = p.uploads[i].stage(p.device, pixels, frame.bytes) ?? return false
+    let .Some((drawable, texture)) = p.acquire(width, height) else { return false }
+    let commands = Metal.commands(p.queue) ?? return false
+    let encoder = Metal.encoder(commands) ?? return false
+    Metal.blit(encoder, buffer, 0, frame.row, 0, frame.size, texture, 0, 0, Origin {})
+    Metal.end(encoder)
+    p.submit(commands, drawable)
+    true
+}
+
+fn Presenter.acquire(mut p: Presenter, width: u32, height: u32) -> Option<(Object, Object)> needs { Metal } {
     if p.width != width || p.height != height {
         Metal.resize(p.layer, DrawableSize { width: width.to_f64(), height: height.to_f64() })
         p.width = width
         p.height = height
     }
-    let drawable = Metal.next(p.layer) ?? return false
-    let texture = Metal.texture(drawable) ?? return false
-    if Metal.width(texture) != frame.size.width || Metal.height(texture) != frame.size.height
-        || Metal.format(texture) != BGRA8_UNORM || Metal.restricted(texture) != 0 { return false }
-    let commands = Metal.commands(p.queue) ?? return false
-    let encoder = Metal.encoder(commands) ?? return false
-    Metal.blit(encoder, buffer, 0, frame.row, 0, frame.size, texture, 0, 0, Origin {})
-    Metal.end(encoder)
+    let drawable = Metal.next(p.layer) ?? return .None
+    let texture = Metal.texture(drawable) ?? return .None
+    if Metal.width(texture) != width.to_u64() || Metal.height(texture) != height.to_u64()
+        || Metal.format(texture) != BGRA_SRGB || Metal.restricted(texture) != 0 { return .None }
+    .Some((drawable, texture))
+}
+
+fn Presenter.submit(mut p: Presenter, commands: Object, drawable: Object) needs { Metal } {
     Metal.present(commands, drawable)
     Metal.commit(commands)
-    p.uploads[i].pending = .Some(Metal.retain(commands))
-    p.next = 1 - i
-    true
+    p.uploads[p.next].pending = .Some(Metal.retain(commands))
+    p.next = 1 - p.next
 }

@@ -1,7 +1,7 @@
 namespace presenter
 
 @derive(Copy, Eq, Show)
-pub enum Backend { Vulkan, Cpu }
+pub enum Backend { Vulkan, Cpu, Metal }
 
 /// One per native desktop window. Use on its owning thread; close before the window.
 pub linear struct Presenter {

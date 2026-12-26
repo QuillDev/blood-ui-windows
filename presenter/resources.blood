@@ -56,3 +56,14 @@ pub fn Resources.present(mut r: Resources, mut gpu: vulkan.Device, opening: bool
     if shown { r.changed = false }
     shown
 }
+
+/// Borrow retained pixels for a native renderer. Acknowledge only after all
+/// changes have been copied. A new device must always read the full set.
+pub fn Resources.pictures(r: Resources) -> [paint.Bitmap] { r.pictures.view_of() }
+pub fn Resources.updates(r: Resources) -> [u64] { r.updates.view_of() }
+pub fn Resources.mask(r: Resources) -> [u8] { r.mask.view_of() }
+pub fn Resources.changed(r: Resources) -> bool { r.changed }
+pub fn Resources.synced(mut r: Resources) {
+    r.updates.clear()
+    r.changed = false
+}
