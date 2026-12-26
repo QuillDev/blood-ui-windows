@@ -80,8 +80,9 @@ struct Shell {
     /// What screen readers see. See `reader.blood`.
     reader: u64
 
-    /// The app sends its own events, so the headless script stays quiet.
-    custom: bool
+    /// Saving the final picture is independent of whether the app took over input.
+    save_picture: bool
+    script_atom: u16
     animating: bool
     next_tick: u64
     script_step: u64
@@ -301,7 +302,8 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
     let s = h.read()
     if !s.closing || s.users != 0 || s.gone { return }
     h.edit { mut s => s.gone = true }
-    if s.headless && !s.custom { let _ = h.save(options(command_line()).picture) }
+    h.stop_script()
+    if s.save_picture { let _ = h.save(options(command_line()).picture) }
     for id in s.hotkeys { if id != 0 && s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
     if s.gpu != 0 {
         let g = std.hot.box_into_inner<Gpu>(s.gpu)

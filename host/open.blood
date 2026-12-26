@@ -22,9 +22,13 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
     let h = Host { at: at }
     let overlay = kind & 0x7f == 2
     let o = options(command_line())
-    let scripted = o.picture != "" && !flag(kind, 0x100)
-    let headless = scripted || o.daemon || flag(kind, 0x100)
+    let daemon = o.daemon || flag(kind, 0x100)
+    let scripted = !daemon && o.picture != ""
+    let headless = scripted || daemon
     let wake = Win.new_event(0, 0, 0, 0)
+    if wake == 0 { Win.release(at); return 0 }
+    let atom = if scripted { Win.add_atom(script_name()) } else { 0 }
+    if scripted && atom == 0 { let _ = Win.close_handle(wake); Win.release(at); return 0 }
     let arrow = Win.load_cursor(0, 32_512)
     let reader = new_tree(at, title)
     h.edit { mut s =>
@@ -32,6 +36,8 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
         s.thread = 0
         s.wake_event = wake
         s.headless = headless
+        s.save_picture = scripted
+        s.script_atom = atom
         s.hidden = flag(kind, 0x80)
         s.overlay = overlay
         s.panel = overlay || kind & 0x7f == 1
@@ -51,7 +57,6 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
         s.reader = reader
     }
     if headless {
-        h.edit { mut s => s.custom = !scripted }
         h.leave()
         return at
     }
