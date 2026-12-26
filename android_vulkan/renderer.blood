@@ -32,14 +32,28 @@ pub fn Renderer.close(move r: Renderer) needs { std.Unsafe, vulkan.Driver } {
 /// Record draws once in physical pixels. Keep the window alive through detach.
 /// False means nothing was posted. Retry on the next redraw.
 pub fn Renderer.present(mut r: Renderer, window: u64, draw: |mut vulkan.Frame, u32, u32| -> () from { draw }) -> bool needs { std.Unsafe, android.Ndk, vulkan.Driver } {
-    if window == 0 { return false }
-    let width = android.Ndk.width(window)
-    let height = android.Ndk.height(window)
-    if width <= 0 || height <= 0 { return false }
-    let w = width.to_u32()
-    let h = height.to_u32()
+    let .Some((w, h)) = size(window) else { return false }
     let frame = vulkan.Frame.new(w, h, 1.0)
     draw(mut frame, w, h)
+    r.post(window, frame, w, h).is_some()
+}
+
+/// Present a recorded frame on a live ANativeWindow. Keep it alive through detach.
+/// None means nothing was posted. Retry on the next redraw.
+pub fn Renderer.present_frame(mut r: Renderer, window: u64, frame: vulkan.Frame) -> Option<presenter.Backend> needs { std.Unsafe, android.Ndk, vulkan.Driver } {
+    let .Some((w, h)) = size(window) else { return .None }
+    r.post(window, frame, w, h)
+}
+
+priv fn size(window: u64) -> Option<(u32, u32)> needs { android.Ndk } {
+    if window == 0 { return .None }
+    let width = android.Ndk.width(window)
+    let height = android.Ndk.height(window)
+    if width <= 0 || height <= 0 { return .None }
+    .Some((width.to_u32(), height.to_u32()))
+}
+
+priv fn Renderer.post(mut r: Renderer, window: u64, frame: vulkan.Frame, w: u32, h: u32) -> Option<presenter.Backend> needs { std.Unsafe, android.Ndk, vulkan.Driver } {
     if r.acquire(window) is .Some((d, opening)) {
         let shown: Option<bool> = try r.resources.present(mut d, opening, frame, w, h)
         // NativeActivity may not request another draw. Rebuild once on OUT_OF_DATE,
@@ -50,12 +64,12 @@ pub fn Renderer.present(mut r: Renderer, window: u64, draw: |mut vulkan.Frame, u
         if shown is .Some(ok) {
             if ok { r.policy.presented() }
             r.retain(move d)
-            return ok
+            return if ok { .Some(.Vulkan) } else { .None }
         }
         vulkan.Device.close(move d)
         r.policy.lost(std.perf.now_ns())
     }
-    replay(window, mut r.cpu, r.resources, frame)
+    if replay(window, mut r.cpu, r.resources, frame) { .Some(.Cpu) } else { .None }
 }
 
 priv fn replay(window: u64, mut cpu: paint.Surface, resources: presenter.Resources, frame: vulkan.Frame) -> bool needs { std.Unsafe, android.Ndk } {
