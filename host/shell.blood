@@ -254,7 +254,8 @@ fn Host.dress(h: Host) needs { std.Unsafe, Win } {
     if s.headless || s.window == 0 { return }
     let dark: u32 = if s.light { 0 } else { 1 }
     let _ = Win.frame_look(s.window, 20, mut dark, 4)
-    let backdrop: u32 = if s.overlay { 1 } else { 2 }
+    // Windows would fill the see-through parts of a panel with its backdrop.
+    let backdrop: u32 = if s.panel { 1 } else { 2 }
     let _ = Win.frame_look(s.window, 38, mut backdrop, 4)
 }
 
