@@ -43,3 +43,25 @@ test "a drag from another window enters on release, not on a grab or a child bou
     enter[10] = 2 << 32 // NotifyInferior
     assert crossing(enter) == .None
 }
+
+test "a temporary grab leaves focus alone but switching windows during a grab still blurs" {
+    let focus: [u64; 24] = [0; 24]
+    focus[0] = 10
+    focus[5] = 0x0000_0003_0000_0001 // NotifyGrab
+    assert decode(focus, 30, 31) == .None
+    focus[0] = 9
+    focus[5] = 0x0000_0003_0000_0002 // NotifyUngrab
+    assert decode(focus, 30, 31) == .None
+    focus[0] = 10
+    focus[5] = 0x0000_0003_0000_0003 // NotifyWhileGrabbed
+    assert decode(focus, 30, 31) == .Some(.Focus { active: false })
+}
+
+test "a pointer inside the window does not restore keyboard focus" {
+    let focus: [u64; 24] = [0; 24]
+    focus[0] = 9
+    focus[5] = 5 << 32 // NotifyPointer
+    assert decode(focus, 30, 31) == .None
+    focus[5] = 3 << 32 // NotifyNonlinear
+    assert decode(focus, 30, 31) == .Some(.Focus { active: true })
+}
