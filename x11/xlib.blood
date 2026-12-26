@@ -16,6 +16,7 @@ pub extern service Xlib {
     @target(os: "linux") fn pending(d: u64) -> i32 = "XPending";
     @target(os: "linux") fn next(d: u64, @ptr mut event: [u64]) -> i32 = "XNextEvent";
     @target(os: "linux") fn check_typed(d: u64, window: u64, kind: i32, @ptr mut event: [u64]) -> i32 = "XCheckTypedWindowEvent";
+    @target(os: "linux") fn resource(d: u64, program: std.ffi.CStr, option: std.ffi.CStr) -> u64 = "XGetDefault";
 
     @target(os: "linux") fn visual(d: u64, screen: i32) -> u64 = "XDefaultVisual";
     @target(os: "linux") fn depth(d: u64, screen: i32) -> u32 = "XDefaultDepth";
@@ -28,4 +29,6 @@ pub extern service Xlib {
     fn malloc(n: u64) -> u64 = "malloc";
     fn free(p: u64) = "free";
     fn copy(to: u64, @ptr pixels: [u32], bytes: u64) -> u64 = "memcpy";
+    @target(os: "linux") fn length(text: u64, limit: u64) -> u64 = "strnlen";
+    fn copy_out(@ptr mut bytes: [u8], from: u64, n: u64) -> u64 = "memcpy";
 }

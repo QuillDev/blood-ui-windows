@@ -7,9 +7,9 @@ Package {
         symbols: [
             "XInitThreads", "XOpenDisplay", "XDefaultScreen", "XDefaultRootWindow", "XCreateSimpleWindow", "XCloseDisplay"
             "XStoreName", "XInternAtom", "XSetWMProtocols", "XSelectInput", "XMapWindow", "XFlush", "XPending", "XNextEvent"
-            "XCheckTypedWindowEvent"
+            "XCheckTypedWindowEvent", "XGetDefault"
             "XDefaultVisual", "XDefaultDepth", "XDefaultGC", "XCreateImage", "XPutImage", "XDestroyImage"
-            "malloc", "free", "memcpy"
+            "malloc", "free", "memcpy", "strnlen"
         ]
         linux: Link { libs: ["X11"] }
     }
