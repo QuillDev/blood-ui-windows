@@ -1,0 +1,28 @@
+namespace android
+
+/// Handlers run on the activity thread. The application owns the activity's
+/// instance field and keeps its model there across surface replacement.
+pub struct Callbacks {
+    draw: std.ffi.CFn<fn(u64, u64)>
+    hide: std.ffi.CFn<fn(u64, u64)>
+    connect: std.ffi.CFn<fn(u64, u64)>
+    disconnect: std.ffi.CFn<fn(u64, u64)>
+    close: std.ffi.CFn<fn(u64)>
+}
+
+/// Call once with a live ANativeActivity* in ANativeActivity_onCreate.
+pub fn start(activity: u64, context: u64, handlers: Callbacks) needs { std.Unsafe } {
+    let callbacks = std.ffi.MutPtr.from_raw<u64>(std.ffi.Ptr.from_raw<u64>(activity).read())
+    std.ffi.MutPtr.from_raw<u64>(activity + 56).write(context)
+    // ANativeActivityCallbacks: destroy, window created/resized/redraw/destroyed, input queue created/destroyed.
+    callbacks.write_at(5, handlers.close.raw())
+    for i in 7..10u64 { callbacks.write_at(i, handlers.draw.raw()) }
+    callbacks.write_at(10, handlers.hide.raw())
+    callbacks.write_at(11, handlers.connect.raw())
+    callbacks.write_at(12, handlers.disconnect.raw())
+}
+
+/// ANativeActivity.instance follows six pointers and the padded SDK version on arm64.
+pub fn context(activity: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u64>(activity + 56).read()
+}

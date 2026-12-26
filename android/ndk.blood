@@ -1,0 +1,29 @@
+namespace android
+
+@repr(C) @derive(Copy)
+struct Buffer {
+    width: i32 = 0, height: i32 = 0, stride: i32 = 0, format: i32 = 0
+    data: u64 = 0, reserved: [u32; 6] = [0; 6]
+}
+
+pub extern service Ndk {
+    fn format(window: u64) -> i32 = "ANativeWindow_getFormat";
+    fn geometry(window: u64, w: i32, h: i32, format: i32) -> i32 = "ANativeWindow_setBuffersGeometry";
+    fn lock(window: u64, mut out: Buffer, dirty: u64) -> i32 = "ANativeWindow_lock";
+    fn post(window: u64) -> i32 = "ANativeWindow_unlockAndPost";
+    fn looper() -> u64 = "ALooper_forThread";
+    fn attach(queue: u64, looper: u64, ident: i32, callback: u64, data: u64) = "AInputQueue_attachLooper";
+    fn detach(queue: u64) = "AInputQueue_detachLooper";
+    fn next(queue: u64, mut event: u64) -> i32 = "AInputQueue_getEvent";
+    fn pre_dispatch(queue: u64, event: u64) -> i32 = "AInputQueue_preDispatchEvent";
+    fn finish(queue: u64, event: u64, handled: i32) = "AInputQueue_finishEvent";
+    fn kind(event: u64) -> i32 = "AInputEvent_getType";
+    fn key_code(event: u64) -> i32 = "AKeyEvent_getKeyCode";
+    fn key_action(event: u64) -> i32 = "AKeyEvent_getAction";
+    fn modifiers(event: u64) -> i32 = "AKeyEvent_getMetaState";
+    fn action(event: u64) -> i32 = "AMotionEvent_getAction";
+    fn count(event: u64) -> u64 = "AMotionEvent_getPointerCount";
+    fn id(event: u64, index: u64) -> i32 = "AMotionEvent_getPointerId";
+    fn x(event: u64, index: u64) -> f32 = "AMotionEvent_getX";
+    fn y(event: u64, index: u64) -> f32 = "AMotionEvent_getY";
+}

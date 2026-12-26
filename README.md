@@ -74,6 +74,22 @@ fn run() needs { x11.Xlib, std.Unsafe } {
 
 `next(false)` polls instead of blocking. Events include focus, motion, raw button and key transitions. Pixels go to a 24-bit X11 display with 32-bit little-endian RGB storage. This is an opaque CPU path, not a full desktop shell: no text composition, clipboard, native Wayland or Linux GPU support yet.
 
+## Draw on Android
+
+`touch` is an arm64 `NativeActivity` example. Tap to move the square and change its colour, drag it, or press A to switch colours. The manifest uses the activity provided by Android. The app has no C, Java, Kotlin or widget toolkit code.
+
+With Blood 0.0.23 and the Android NDK:
+
+```
+blood build touch --target android-arm64 --emit cdylib -o libtouch.so
+```
+
+Package the result at `lib/arm64-v8a/libtouch.so` in an APK with `touch/AndroidManifest.xml`, then align and sign it with Android build tools.
+
+For your own app, include `android` and `paint` as workspace members. Allow FFI for `android` and link `android` in the app package, as in `touch/package.blood`. `android.start` installs the window and input callbacks and stores your context on the activity. Keep it until the activity is destroyed, not just until the window goes away. `android.present` draws a CPU frame on the current window. `android.drain` delivers raw pointer and key events on the main looper. Return false for keys the system should handle.
+
+This is a basic synchronous drawing path, not a replacement for a full mobile shell. No Android Vulkan, text composition or accessibility integration yet.
+
 ## What works on Windows
 
 Client-drawn frames support native move, resize, minimize, maximize and restore. `WM_DROPFILES` supplies escaped file URLs at drop time. Mouse input includes right and middle buttons, leave events and precise wheel deltas.

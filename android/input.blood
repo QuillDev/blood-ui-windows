@@ -1,0 +1,53 @@
+namespace android
+
+/// Android key codes, actions and modifier flags. Pointer coordinates are in
+/// physical pixels. The id stays stable as other fingers enter and leave.
+@derive(Copy, Show)
+pub enum Event {
+    Key { code: i32, action: i32, modifiers: i32 }
+    Pointer { id: i32, action: i32, x: f32, y: f32 }
+}
+
+/// Attach a live input queue on its activity thread. The callback returns 1 to
+/// keep listening. Detach before returning from the queue's destroy callback.
+pub fn attach(queue: u64, ready: std.ffi.CFn<fn(i32, i32, u64) -> i32>, data: u64) needs { Ndk } {
+    Ndk.attach(queue, Ndk.looper(), -1, ready.raw(), data)
+}
+
+pub fn detach(queue: u64) needs { Ndk } { Ndk.detach(queue) }
+
+/// Run in the looper callback. Finish each event once, except for keys handed
+/// off to the input method. Return whether the app consumed anything this batch.
+pub fn drain(queue: u64, handle: |Event| -> bool from { handle }) -> bool needs { Ndk } {
+    let consumed = false
+    let event = 0u64
+    while Ndk.next(queue, mut event) >= 0 {
+        if Ndk.pre_dispatch(queue, event) != 0 { continue }
+        let handled = false
+        match Ndk.kind(event) {
+            1 => handled = handle(.Key { code: Ndk.key_code(event), action: Ndk.key_action(event), modifiers: Ndk.modifiers(event) })
+            2 => {
+                let action = Ndk.action(event)
+                let count = Ndk.count(event)
+                let range = pointers(action, count)
+                for i in range.0..range.1 {
+                    let e = Event.Pointer { id: Ndk.id(event, i), action: action & 255, x: Ndk.x(event, i), y: Ndk.y(event, i) }
+                    if handle(e) { handled = true }
+                }
+            }
+            _ => ()
+        }
+        Ndk.finish(queue, event, if handled { 1 } else { 0 })
+        if handled { consumed = true }
+    }
+    consumed
+}
+
+/// POINTER_DOWN and POINTER_UP name just the changed finger in bits 8..15.
+/// MOVE and CANCEL apply to the whole set.
+fn pointers(action: i32, count: u64) -> (u64, u64) {
+    let kind = action & 255
+    if kind != 5 && kind != 6 { return (0, count) }
+    let index = ((action >> 8) & 255).to_u64()
+    if index >= count { (0, 0) } else { (index, index + 1) }
+}

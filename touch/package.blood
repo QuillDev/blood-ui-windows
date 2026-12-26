@@ -1,0 +1,10 @@
+/// A minimal arm64 Android NativeActivity. Link libandroid only in the app.
+Package {
+    name: "touch"
+    version: "0.1.0"
+    deps: [Dep { name: "paint" }, Dep { name: "android", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["ANativeActivity_onCreate", "touch_*"]
+        common: Link { libs: ["android"] }
+    }
+}
