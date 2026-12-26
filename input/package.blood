@@ -1,0 +1,6 @@
+/// Window and input events without a UI toolkit, native libraries or a renderer.
+Package {
+    name: "input"
+    version: "0.1.0"
+    caps: []
+}

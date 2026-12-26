@@ -1,0 +1,5 @@
+Package {
+    name: "android_input"
+    version: "0.1.0"
+    deps: [Dep { name: "input" }, Dep { name: "android", allow_ffi: true }]
+}

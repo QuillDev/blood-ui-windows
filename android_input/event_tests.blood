@@ -1,0 +1,16 @@
+namespace android_input
+
+test "lifting a second finger and cancelling the first keep distinct ids and positions" {
+    let lifted = event(.Pointer { id: 9, action: 6, x: 42.25, y: -10.5 })
+    assert lifted is .Pointer { id, phase, x, y, action, .. }
+        && id == 9 && phase == .Up && action == 6 && x == 42.25 && y == -10.5
+    let cancelled = event(.Pointer { id: 3, action: 3, x: 5.0, y: 1.0 })
+    assert cancelled is .Pointer { id, phase, x, y, action, .. }
+        && id == 3 && phase == .Cancel && action == 3 && x == 5.0 && y == 1.0
+}
+
+test "a multiple-key action keeps native bits without inventing a key release" {
+    let key = event(.Key { code: 29, action: 2, modifiers: -2147483647 })
+    assert key is .Key { code, phase, state, action }
+        && code == 29 && phase == .Other && action == 2 && state == 0x8000_0001
+}

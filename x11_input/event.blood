@@ -1,0 +1,32 @@
+namespace x11_input
+
+/// Pass the result of `x11.Window.next`. The action is the X event type.
+/// Both halves of a wheel click survive, but only the press scrolls.
+pub fn event(e: x11.Event) -> input.Event {
+    match e {
+        .Redraw => .Redraw
+        .Resize { width, height } => .Resize { width, height }
+        .Focus { active } => .Focus { active }
+        .Close => .Close
+        .Motion { x, y, state } => .Pointer {
+            id: 0, phase: .Move, x: x.to_f64(), y: y.to_f64(), button: 0, state, action: 6
+        }
+        .Button { x, y, button, down, state } => {
+            let action: u32 = if down { 4 } else { 5 }
+            if button >= 4 && button <= 7 {
+                let step: f64 = if !down { 0.0 } else if button == 4 || button == 6 { -1.0 } else { 1.0 }
+                .Scroll {
+                    x: x.to_f64(), y: y.to_f64(), dx: if button >= 6 { step } else { 0.0 }
+                    dy: if button <= 5 { step } else { 0.0 }, button, state, action
+                }
+            } else {
+                .Pointer {
+                    id: 0, phase: if down { .Down } else { .Up }, x: x.to_f64(), y: y.to_f64(), button, state, action
+                }
+            }
+        }
+        .Key { code, down, state } => .Key {
+            code, phase: if down { .Down } else { .Up }, state, action: if down { 2 } else { 3 }
+        }
+    }
+}
