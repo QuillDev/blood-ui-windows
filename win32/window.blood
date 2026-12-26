@@ -42,12 +42,21 @@ pub fn Window.open(title: str, width: u32, height: u32) -> Window needs { Win } 
     errdefer { let _ = Win.destroy(handle) }
     if Win.client(handle, mut rect) == 0 { fail Unavailable {} }
     let q = Queue {}
-    q.resize(rect.right.to_u32(), rect.bottom.to_u32())
+    q.resize(rect.right.to_u32(), rect.bottom.to_u32(), Win.window_dpi(handle))
     let .Ok(queue) = std.hot.try_box_new<Queue>(move q) else { fail Unavailable {} }
     let _ = Win.set(handle, USER_DATA, queue)
     if Win.get(handle, USER_DATA) != queue { std.hot.box_drop<Queue>(queue); fail Unavailable {} }
     let _ = Win.show(handle, 5)
+    // Finish the initial paint before a caller creates a Vulkan surface on Resize.
+    let _ = Win.update(handle)
+    service_sent(handle)
     Window { instance, handle, queue }
+}
+
+/// Let the window system process pending updates without taking posted input or WM_QUIT.
+priv fn service_sent(handle: u64) needs { Win } {
+    let m = Message {}
+    let _ = Win.peek(mut m, handle, 0, 0, 0)
 }
 
 /// Current drawable client size in pixels, including changes not yet drained by next().
@@ -58,8 +67,10 @@ pub fn Window.size(win: Window) -> Option<(u32, u32)> {
     }
 }
 
-/// Re-read after a resize when drawing in points rather than physical pixels.
-pub fn Window.scale(win: Window) -> f32 needs { Win } { Win.window_dpi(win.handle).to_f32() / 96.0 }
+/// Re-read after a resize, even if the pixel dimensions stayed the same.
+pub fn Window.scale(win: Window) -> f32 {
+    std.hot.with_box<Queue, f32>(win.queue) { q => q.dpi.to_f32() / 96.0 }
+}
 
 /// Borrow the module and window handles for a native graphics surface.
 pub fn Window.native(win: Window) -> (u64, u64) { (win.instance, win.handle) }
@@ -76,12 +87,15 @@ pub fn Window.close(move win: Window) needs { Win } {
 /// Present top-down 0xAARRGGBB pixels, e.g. paint.Surface.pixels(). Alpha is ignored.
 pub fn Window.present(win: Window, pixels: [u32], width: u32, height: u32) -> bool needs { Win } {
     if !valid_size(width, height) || pixels.len() != width.to_u64() * height.to_u64() { return false }
-    if Win.get(win.handle, USER_DATA) != win.queue { return false }
+    if win.size().is_none() || Win.get(win.handle, USER_DATA) != win.queue { return false }
     let dc = Win.dc(win.handle)
     if dc == 0 { return false }
-    defer { let _ = Win.release(win.handle, dc) }
     let info = Bitmap { width: width.to_i32(), height: -height.to_i32() }
-    Win.blit(dc, 0, 0, width, height, 0, 0, 0, height, pixels, info, 0) > 0
+    let rows = Win.blit(dc, 0, 0, width, height, 0, 0, 0, height, pixels, info, 0)
+    let _ = Win.release(win.handle, dc)
+    // Wine may not display the blit until the next message pump.
+    service_sent(win.handle)
+    rows > 0
 }
 
 /// Pumps the thread's windows. With wait=false, return None when this window has no input.

@@ -32,6 +32,7 @@ pub extern service Win {
     @target(os: "windows") fn place(w: u64, after: u64, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32 = "SetWindowPos";
     @target(os: "windows") fn create(ex: u32, class: u64, @ptr title: [u16], style: u32, x: i32, y: i32, width: i32, height: i32, parent: u64, menu: u64, instance: u64, param: u64) -> u64 = "CreateWindowExW";
     @target(os: "windows") fn show(w: u64, how: i32) -> i32 = "ShowWindow";
+    @target(os: "windows") fn update(w: u64) -> i32 = "UpdateWindow";
     @target(os: "windows") fn destroy(w: u64) -> i32 = "DestroyWindow";
     @target(os: "windows") fn client(w: u64, mut rect: Rect) -> i32 = "GetClientRect";
     @target(os: "windows") fn get(w: u64, index: i32) -> u64 = "GetWindowLongPtrW";
@@ -39,6 +40,7 @@ pub extern service Win {
     @target(os: "windows") fn default_message(w: u64, kind: u32, a: u64, b: u64) -> u64 = "DefWindowProcW";
     @target(os: "windows") fn peek(mut m: Message, w: u64, first: u32, last: u32, how: u32) -> i32 = "PeekMessageW";
     @target(os: "windows") fn translate(m: Message) -> i32 = "TranslateMessage";
+    @target(os: "windows") fn key_state(vk: i32) -> i16 = "GetKeyState";
     @target(os: "windows") fn dispatch(m: Message) -> u64 = "DispatchMessageW";
     @target(os: "windows") fn wait(n: u32, handles: u64, ms: u32, mask: u32, flags: u32) -> u32 = "MsgWaitForMultipleObjectsEx";
     @target(os: "windows") fn quit(status: i32) = "PostQuitMessage";

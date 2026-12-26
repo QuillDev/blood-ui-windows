@@ -7,8 +7,8 @@ Package {
         symbols: [
             "blood_win32_message", "GetModuleHandleW", "GetLastError", "LoadCursorW", "RegisterClassExW"
             "SetProcessDpiAwarenessContext", "GetDpiForSystem", "GetDpiForWindow", "AdjustWindowRectExForDpi", "SetWindowPos"
-            "CreateWindowExW", "ShowWindow", "DestroyWindow", "GetClientRect", "GetWindowLongPtrW", "SetWindowLongPtrW"
-            "DefWindowProcW", "PeekMessageW", "TranslateMessage", "DispatchMessageW", "MsgWaitForMultipleObjectsEx", "PostQuitMessage"
+            "CreateWindowExW", "ShowWindow", "UpdateWindow", "DestroyWindow", "GetClientRect", "GetWindowLongPtrW", "SetWindowLongPtrW"
+            "DefWindowProcW", "PeekMessageW", "TranslateMessage", "GetKeyState", "DispatchMessageW", "MsgWaitForMultipleObjectsEx", "PostQuitMessage"
             "ValidateRect", "GetDC", "ReleaseDC", "SetDIBitsToDevice", "ScreenToClient", "TrackMouseEvent", "SetCapture", "GetCapture", "ReleaseCapture"
             "malloc", "memcpy", "free"
         ]
