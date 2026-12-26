@@ -72,7 +72,7 @@ struct Gpu {
     layouts: [u64; 2] = [0, 0]
     layout: u64 = 0
     pool: u64 = 0
-    pipelines: Vec<u64> = []
+    pipelines: [u64; 6] = [0; 6]
     set: u64 = 0
     lists: Block = Block {}
     atlas: Picture = Picture {}
@@ -219,7 +219,6 @@ fn Gpu.open(target: Target) -> Gpu needs { std.Unsafe, Driver } fails { Trouble 
     if surface != 0 && (g.f.chain == 0 || g.f.drop_chain == 0 || g.f.chain_images == 0 || g.f.next_image == 0 || g.f.present == 0) { fail .Vulkan }
     g.make_passes(Driver.find(find, instance, c"vkCreateRenderPass"))?
     g.make_layouts(Driver.find(find, instance, c"vkCreateDescriptorSetLayout"), Driver.find(find, instance, c"vkCreatePipelineLayout"), Driver.find(find, instance, c"vkCreateDescriptorPool"))?
-    g.make_pipelines(Driver.find(find, instance, c"vkCreateShaderModule"), Driver.find(find, instance, c"vkCreateGraphicsPipelines"))?
     g.make_shared(Driver.find(find, instance, c"vkCreateSampler"))?
     g
 }
@@ -359,7 +358,16 @@ fn Gpu.make_layouts(mut g: Gpu, set: u64, pipeline: u64, pool: u64) needs { std.
     g.pool = g.make(pool, info)?
 }
 
-fn Gpu.make_pipelines(mut g: Gpu, module: u64, make: u64) needs { std.Unsafe, Driver } fails { Trouble } {
+/// Compile each kind on its first frame, before acquiring an image from the window.
+fn Gpu.prepare_pipelines(mut g: Gpu, f: Frame) needs { std.Unsafe, Driver } fails { Trouble } {
+    let needed = 0u64
+    for step in f.steps {
+        if g.pipelines[step.what] == 0 { needed |= 1u64 << step.what }
+    }
+    if needed == 0 { return }
+
+    let module = need(Driver.find(g.find, g.instance, c"vkCreateShaderModule"))?
+    let make = need(Driver.find(g.find, g.instance, c"vkCreateGraphicsPipelines"))?
     let size = SHADERS.len() * 4
     let code = need(Driver.calloc(size, 1))?
     defer Driver.release(code)
@@ -372,6 +380,7 @@ fn Gpu.make_pipelines(mut g: Gpu, module: u64, make: u64) needs { std.Unsafe, Dr
     let paint: [std.ffi.CStr; 6] = [c"quad_fs", c"vibrancy_fs", c"tri_fs", c"glyph_fs", c"stroke_fs", c"image_fs"]
     let used = g.z.used
     for kind in 0..6u64 {
+        if needed & (1u64 << kind) == 0 { continue }
         g.z.used = used
         let stages = g.z.start(18)
         g.z.u32(0); g.z.u32(1); g.z.u64(shader); g.z.u64(corners[kind].as_ptr()); g.z.u64(0)
@@ -403,9 +412,10 @@ fn Gpu.make_pipelines(mut g: Gpu, module: u64, make: u64) needs { std.Unsafe, Dr
         for p in [stages, input, shape, 0, port, raster, samples, 0, blend, moving, g.layout, g.passes[0]] { g.z.u64(p) }
         g.z.u32(0); g.z.u64(0); g.z.u32(0xffff_ffff)
         let out = g.z.zeros(8)
-        good(call(need(make)?, g.device, 0, 1, info, 0, out))?
-        g.pipelines.push(peek64(out))
+        good(call(make, g.device, 0, 1, info, 0, out))?
+        g.pipelines[kind] = need(peek64(out))?
     }
+    g.z.used = 0
 }
 
 fn Gpu.new_set(mut g: Gpu, layout: u64) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
@@ -590,6 +600,7 @@ fn Gpu.draw(g: Gpu, pipeline: u64, from: u64, to: u64) needs { Driver } {
 /// Returns false if there was nothing to draw on.
 fn Gpu.render(mut g: Gpu, f: Frame, background: Background, atlas: [u8], rows: Option<(u64, u64)>, shown: bool, pw: u32, ph: u32) -> bool needs { std.Unsafe, Driver } fails { Trouble } {
     g.rest()?
+    g.prepare_pipelines(f)?
     let page: u64 = 0
     if shown {
         if !g.fit(pw, ph)? { return false }
@@ -702,7 +713,9 @@ fn Gpu.drop_resources(mut g: Gpu) needs { std.Unsafe, Driver } {
     let _ = call(g.f.drop_semaphore, g.device, g.arrived, 0)
     let _ = call(Driver.find(g.find, g.instance, c"vkDestroyDescriptorPool"), g.device, g.pool, 0)
     for v in g.samplers { let _ = call(Driver.find(g.find, g.instance, c"vkDestroySampler"), g.device, v, 0) }
-    for v in g.pipelines { let _ = call(Driver.find(g.find, g.instance, c"vkDestroyPipeline"), g.device, v, 0) }
+    for v in g.pipelines {
+        if v != 0 { let _ = call(Driver.find(g.find, g.instance, c"vkDestroyPipeline"), g.device, v, 0) }
+    }
     let _ = call(Driver.find(g.find, g.instance, c"vkDestroyPipelineLayout"), g.device, g.layout, 0)
     for v in g.layouts { let _ = call(Driver.find(g.find, g.instance, c"vkDestroyDescriptorSetLayout"), g.device, v, 0) }
     for v in g.passes { let _ = call(Driver.find(g.find, g.instance, c"vkDestroyRenderPass"), g.device, v, 0) }
