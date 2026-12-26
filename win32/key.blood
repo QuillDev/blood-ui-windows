@@ -22,3 +22,11 @@ pub fn key(e: input.Event) -> Option<input.Key> {
         _ => .None
     }
 }
+
+/// Lowercase ASCII letter or digit for shortcut matching. Check phase and modifiers separately.
+pub fn shortcut(e: input.Event) -> Option<u32> {
+    let .Key { code, .. } = e else { return .None }
+    if code >= 'A' && code <= 'Z' { return .Some(code - 'A' + 'a') }
+    if code >= '0' && code <= '9' { return .Some(code) }
+    .None
+}

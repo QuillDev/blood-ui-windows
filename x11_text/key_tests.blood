@@ -5,3 +5,15 @@ test "Shift Tab still navigates and Num Lock digits do not move the caret" {
     assert named(0xff96) == .Some(.Left)
     assert named(0xffb4) == .None
 }
+
+test "shortcuts follow the active layout across Shift and recognize AZERTY digits" {
+    // The same physical keys in a US and French layout pair.
+    let letter = shortcut_in_group(0x2005) { level =>
+        match level { 0 => 'q', 1 => 'Q', 0x2000 => 'a', 0x2001 => 'A', _ => 0 }
+    }
+    let digit = shortcut_in_group(0x2004) { level =>
+        match level { 0x2000 => '&', 0x2001 => '1', _ => 0 }
+    }
+    assert letter == .Some('a')
+    assert digit == .Some('1')
+}
