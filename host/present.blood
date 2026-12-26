@@ -113,7 +113,9 @@ fn Host.draw(h: Host, move f: Frame, mut t: Text, shown: bool) -> bool needs { s
     let p = std.hot.box_take<Plain>(at)
     defer std.hot.box_put<Plain>(at, move p)
     let behind: u32 = if shown && s.solid != .Yes { 0 } else { 0xff16_1618 }
-    frame.draw_with(mut p.surface, w, tall, p.pictures, t.atlas, behind) && (!shown || h.show(0, w, tall, p.surface.pixels()))
+    if !frame.draw_with(mut p.surface, w, tall, p.pictures, t.atlas, behind) { return false }
+    h.edit { mut s => s.capture_w = w; s.capture_h = tall }
+    !shown || h.show(0, w, tall, p.surface.pixels())
 }
 
 fn Host.draw_gpu(h: Host, mut g: vulkan.Device, f: vulkan.Frame, background: Option<[f32; 4]>, mut t: Text, shown: bool, w: u32, tall: u32) -> bool needs { std.Unsafe, Win, vulkan.Driver } fails { vulkan.Trouble } {
@@ -126,20 +128,18 @@ fn Host.draw_gpu(h: Host, mut g: vulkan.Device, f: vulkan.Frame, background: Opt
     let back = ui.srgb_u8_to_linear(22)
     let clear: [f32; 4] = if background is .Some(c) { c } else if see { [0.0; 4] } else { [back, back, ui.srgb_u8_to_linear(24), 1.0] }
     let base = vulkan.Background { color: clear, replaces_first: background.is_some() }
-    if !g.render(f, t.atlas, rows, shown && !see, w, tall, base)? { return false }
+    if see && s.solid is .Unknown {
+        let .Some(blit) = g.preview(f, t.atlas, rows, w, tall, base) { pixels =>
+            !opaque(pixels, w.to_u64() * tall.to_u64())
+        }? else { return false }
+        h.edit { mut s => s.solid = if blit { Solid.No } else { Solid.Yes } }
+        see = blit
+        if !blit && !g.render(f, t.atlas, .None, true, w, tall, base)? { return false }
+    } else if !g.render(f, t.atlas, rows, shown && !see, w, tall, base)? { return false }
     t.from = ATLAS
     t.to = 0
-    if see {
-        let pixels = g.readback()?
-        if s.solid is .Unknown {
-            if opaque(pixels, w.to_u64() * tall.to_u64()) {
-                h.edit { mut s => s.solid = .Yes }
-                see = false
-                if !g.render(f, t.atlas, .None, true, w, tall, base)? { return false }
-            } else { h.edit { mut s => s.solid = .No } }
-        }
-        if see { return h.show(pixels, w, tall, []) }
-    }
+    if !shown || see { h.edit { mut s => s.capture_w = w; s.capture_h = tall } }
+    if see { return h.show(g.readback()?, w, tall, []) }
     // Once the swapchain takes over, WM_PAINT mustn't replay the last software frame.
     if shown && s.canvas.at != 0 {
         h.edit { mut s => s.canvas = Canvas {} }
@@ -156,8 +156,9 @@ fn Host.pixel_size(h: Host) -> (u32, u32) needs { std.Unsafe, Win } {
     if s.window != 0 && Win.client_rect(s.window, mut r) != 0 && r.right > 0 && r.bottom > 0 { return (r.right.to_u32(), r.bottom.to_u32()) }
     (size_limit(round(s.w.to_f32() * k).to_u32()), size_limit(round(s.h.to_f32() * k).to_u32()))
 }
-fn Host.pixels(h: Host, mut out: [u8]) -> u64 needs { std.Unsafe, Win, vulkan.Driver } {
+fn Host.pixels(h: Host, w: u32, tall: u32, mut out: [u8]) -> u64 needs { std.Unsafe, Win, vulkan.Driver } {
     let s = h.read()
+    if s.capture_w != w || s.capture_h != tall { return 0 }
     if s.gpu == 0 && s.plain != 0 {
         let p = std.hot.box_take<Plain>(s.plain)
         let n = p.surface.pixels().len() * 4
@@ -176,7 +177,7 @@ fn Host.pixels(h: Host, mut out: [u8]) -> u64 needs { std.Unsafe, Win, vulkan.Dr
 fn Host.save(h: Host, path: str) -> bool needs { std.Unsafe, Win, vulkan.Driver } {
     let (w, tall) = h.pixel_size()
     let pixels: Vec<u8> = Vec.zeroed_u8(w.to_u64() * tall.to_u64() * 4)
-    if h.pixels(mut pixels) != pixels.len() { return false }
+    if h.pixels(w, tall, mut pixels) != pixels.len() { return false }
     for i in 0..pixels.len() / 4 {
         let blue = pixels[i * 4]
         pixels[i * 4] = pixels[i * 4 + 2]

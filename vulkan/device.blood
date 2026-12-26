@@ -30,6 +30,30 @@ pub fn Device.render(mut d: Device, f: Frame, atlas: [u8], rows: Option<(u64, u6
     d.gpu.render(f, background, atlas, rows, shown, w, h)?
 }
 
+/// Draw for inspection. Keep the new BGRA pixels only if requested, otherwise
+/// leave any earlier capture of the same size available to `pixels`.
+/// Returns the callback decision, or `None` if rendering was skipped.
+pub fn Device.preview(mut d: Device, f: Frame, atlas: [u8], rows: Option<(u64, u64)>, w: u32, h: u32, background: Background,
+    keep: u64 -> bool) -> Option<bool> needs { std.Unsafe, Driver } fails { Trouble } {
+    let saved = Block {}
+    if d.gpu.target.image != 0 && d.gpu.target_w == w && d.gpu.target_h == h {
+        d.gpu.rest()?
+        let spare = d.gpu.block(d.gpu.readback.size, 2, 8)?
+        saved = std.mem.replace(mut d.gpu.readback, spare)
+    }
+    errdefer { if saved.buffer != 0 { d.gpu.drop_block(saved) } }
+    let drew = d.render(f, atlas, rows, false, w, h, background)?
+    if drew && keep(d.readback()?) {
+        if saved.buffer != 0 { d.gpu.drop_block(saved) }
+        return .Some(true)
+    }
+    if saved.buffer != 0 {
+        d.gpu.drop_block(d.gpu.readback)
+        d.gpu.readback = saved
+    } else if drew { d.gpu.drop_target() }
+    if drew { .Some(false) } else { .None }
+}
+
 pub fn Device.pixels(mut d: Device, mut out: [u8]) -> u64 needs { std.Unsafe, Driver } fails { Trouble } {
     d.gpu.pixels(mut out)?
 }
