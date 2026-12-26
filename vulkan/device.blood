@@ -15,7 +15,7 @@ pub fn Device.close(move device: Device) needs { std.Unsafe, Driver } {
 /// False means retry (minimized, resizing or busy); an error means close the device.
 pub fn Device.present(mut d: Device, f: Frame, w: u32, h: u32) -> bool needs { std.Unsafe, Driver } fails { Trouble } {
     let shown = d.gpu.android || d.gpu.surface != 0
-    d.render(f, [], .None, shown, w, h, Background {})?
+    d.render(f, [], .None, shown, w, h, f.background())?
 }
 
 /// Use a clear instead of the first draw only for a matching opaque full-screen quad.
@@ -23,6 +23,7 @@ pub fn Device.present(mut d: Device, f: Frame, w: u32, h: u32) -> bool needs { s
 pub struct Background { color: [f32; 4] = [0.0; 4], replaces_first: bool = false }
 
 /// A window device can also render offscreen. Only dirty 2048-byte rows of the glyph atlas are uploaded.
+/// The explicit background overrides the frame clear.
 pub fn Device.render(mut d: Device, f: Frame, atlas: [u8], rows: Option<(u64, u64)>, shown: bool, w: u32, h: u32, background: Background) -> bool needs { std.Unsafe, Driver } fails { Trouble } {
     if w == 0 || h == 0 || w > 16_384 || h > 16_384 || f.w == 0 || f.h == 0 || !std.f32.is_finite(f.scale) || f.scale <= 0.0 { return false }
     if shown && d.gpu.surface == 0 { return false }

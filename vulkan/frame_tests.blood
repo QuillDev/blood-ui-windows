@@ -29,3 +29,17 @@ test "use an offered sRGB format or leave drawing to the CPU" {
     assert surface_format([43u64, 50]) == .Some(50)
     assert surface_format([37u64, 0x1_0000_0032]) == .None
 }
+
+test "a frame clear fills behind the first draw and an explicit replay can override it" {
+    let f = Frame.new(2, 1, 1.0)
+    let p = paint.Surface.new()
+    assert f.draw(mut p, 2, 1)
+    assert p.pixels() == [0u32, 0]
+    f.clear(0x184080)
+    let rect = std.simd.f32x4.from_array([0.0, 0.0, 1.0, 1.0])
+    assert f.quad(paint.Quad { rect, fill: std.simd.f16x4.splat(1.0) }, paint.Clip {})
+    assert f.draw(mut p, 2, 1)
+    assert p.pixels() == [0xffff_ffffu32, 0xff18_4080]
+    assert f.draw_with(mut p, 2, 1, [], [], 0)
+    assert p.pixels() == [0xffff_ffffu32, 0]
+}

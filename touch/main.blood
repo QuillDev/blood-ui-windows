@@ -94,10 +94,7 @@ fn Model.draw(mut model: Model) needs { std.Unsafe, android.Ndk, vulkan.Driver }
     let _ = model.renderer.present(model.window) { mut p, w, h =>
         let width = w.to_f32()
         let height = h.to_f32()
-        let _ = p.quad(paint.Quad {
-            rect: std.simd.f32x4.from_array([0.0, 0.0, width, height])
-            fill: std.simd.f32x4.from_array([0.009134, 0.009134, 0.021219, 1.0]).to_f16()
-        }, paint.Clip {})
+        p.clear(0x181828)
         let at = point ?? (width * 0.5, height * 0.5)
         let x = std.f32.clamp(at.0, 0.0, width)
         let y = std.f32.clamp(at.1, 0.0, height)
