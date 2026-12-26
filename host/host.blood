@@ -485,9 +485,11 @@ pub fn blood_ui_upload_external_pixels(host: u64, slot: u64, pixels: [u8], w: u6
     provide { std.Unsafe } { provide { Win, Words, Reader, vulkan.Driver } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
-        let s = h.read()
-        let _ = s
-        if slot != 0 && slot <= OUTSIDE && h.upload(PICTURES + slot - 1, pixels, w, h_px, std.num.max(row_bytes, w * 4), if order == 1 { BGRA } else { RGBA }) { 1 } else { 0 }
+        if slot == 0 || slot > OUTSIDE || w > BIGGEST.to_u64() || h_px > BIGGEST.to_u64() || row_bytes > 0xffff_ffff { return 0 }
+        // This Windows ABI counts the padding on the last row too.
+        let stride = std.num.max(row_bytes, w * 4)
+        if pixels.len() < stride * h_px { return 0 }
+        if h.upload(PICTURES + slot - 1, pixels, w, h_px, stride, if order == 1 { BGRA } else { RGBA }) { 1 } else { 0 }
     } }
 }
 @target(os: "windows")
