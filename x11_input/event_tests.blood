@@ -17,3 +17,12 @@ test "releasing a side button outside the window is not a scroll" {
     assert release is .Pointer { x, y, phase, button, state, .. }
         && x == 12.0 && y == -7.0 && phase == .Up && button == 8 && state == 0x101
 }
+
+test "pointer crossings are hover changes, not button presses" {
+    let enter = translate(.Crossing { entered: true, x: 50, y: 30, state: 1 })
+    assert enter is .Pointer { phase, button, action, .. } && phase == .Enter && button == 0 && action == 7
+    let leave = translate(.Crossing { entered: false, x: -30, y: -15, state: 0x101 })
+    assert leave is .Pointer { id, phase, x, y, button, state, action }
+        && id == 0 && phase == .Leave && x == -30.0 && y == -15.0
+        && button == 0 && state == 0x101 && action == 8
+}

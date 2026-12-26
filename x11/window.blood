@@ -76,12 +76,20 @@ pub fn Window.present(mut win: Window, pixels: [u32], w: u32, h: u32) -> bool ne
 
 /// Skip unrelated X events. With wait=false, return None once the queue is empty.
 pub fn Window.next(win: Window, wait: bool) -> Option<Event> needs { Xlib } {
+    while win.next_input(wait) is .Some(input) {
+        if input is .Raw(event) { return .Some(event) }
+    }
+    .None
+}
+
+/// Like `next`, but also report when the pointer enters or leaves the window.
+pub fn Window.next_input(win: Window, wait: bool) -> Option<Input> needs { Xlib } {
     while wait || Xlib.pending(win.display) > 0 {
         let e: [u64; 24] = [0; 24]
         let _ = Xlib.next(win.display, mut e)
-        if e[4] == win.id {
-            if decode(e, win.protocols, win.delete) is .Some(event) { return .Some(event) }
-        }
+        if e[4] != win.id { continue }
+        if decode(e, win.protocols, win.delete) is .Some(event) { return .Some(.Raw(event)) }
+        if crossing(e) is .Some(input) { return .Some(input) }
     }
     .None
 }

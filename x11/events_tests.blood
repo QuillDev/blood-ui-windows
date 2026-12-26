@@ -20,3 +20,26 @@ test "only a 32-bit WM_DELETE_WINDOW request on WM_PROTOCOLS asks to close" {
     message[6] = 8
     assert decode(message, 30, 31) == .None
 }
+
+test "dragging out sends one leave with the held buttons, not another on release" {
+    let leave: [u64; 24] = [0; 24]
+    leave[0] = 8
+    leave[8] = 0xffff_fff1_ffff_ffe2
+    leave[12] = 0x101
+    assert crossing(leave) == .Some(.Crossing { entered: false, x: -30, y: -15, state: 0x101 })
+    leave[10] = 2 // NotifyUngrab
+    leave[12] = 1
+    assert crossing(leave) == .None
+}
+
+test "a drag from another window enters on release, not on a grab or a child boundary" {
+    let enter: [u64; 24] = [0; 24]
+    enter[0] = 7
+    enter[8] = 0x0000_001e_0000_0032
+    enter[10] = 2 // NotifyUngrab
+    assert crossing(enter) == .Some(.Crossing { entered: true, x: 50, y: 30, state: 0 })
+    enter[10] = 1 // NotifyGrab
+    assert crossing(enter) == .None
+    enter[10] = 2 << 32 // NotifyInferior
+    assert crossing(enter) == .None
+}
