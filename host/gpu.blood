@@ -598,6 +598,24 @@ fn Gpu.draw(g: Gpu, pipeline: u64, from: u64, to: u64) needs { Win } {
     let _ = call(g.f.draw, g.commands, 6, to - from, 0, from)
 }
 
+/// An opaque background can be the render pass's clear colour instead of a second full-window draw.
+fn Frame.background(f: Frame, steps: [Step]) -> Option<[f32; 4]> {
+    if steps.len() == 0 || steps[0].what != QUAD { return .None }
+    let q = f.quads.items[0]
+    if q.kind != ui.engine.QUAD_RECT || q.flags & ui.engine.QUAD_CLIP_INDEX != 0 { return .None }
+    let rect = four(q.rect)
+    if rect != [0.0, 0.0, f.w.to_f32(), f.h.to_f32()] { return .None }
+    let clip = four(q.clip)
+    if !is_none(clip) && clip != rect { return .None }
+    let fill = half4(q.fill)
+    if fill[3] != 1.0 || !is_none(half4(q.radii)) || half4(q.border)[0] != 0.0 || half4(q.shadow)[0] != 0.0 { return .None }
+    // Clears and fragment writes can round differently between adjacent sRGB bytes.
+    for i in 0..3u64 {
+        if ui.srgb_u8_to_linear(ui.linear_to_srgb_u8(fill[i])).to_f16().to_f32() != fill[i] { return .None }
+    }
+    .Some(fill)
+}
+
 /// Draws a frame, to the window when `shown` or else to memory at `pw` by `ph` pixels. `rows` are the atlas rows that changed.
 /// Returns false if there was nothing to draw on.
 fn Gpu.render(mut g: Gpu, f: Frame, atlas: [u8], rows: Option<(u64, u64)>, shown: bool, pw: u32, ph: u32) -> bool needs { std.Unsafe, Win } fails { Trouble } {
@@ -633,7 +651,11 @@ fn Gpu.render(mut g: Gpu, f: Frame, atlas: [u8], rows: Option<(u64, u64)>, shown
         g.copy_rows(g.atlas_up.buffer, g.atlas.image, ATLAS.to_u32(), r.0.to_u32(), r.1.to_u32(), true)
     }
     let back = ui.srgb_u8_to_linear(22)
-    let clear = if f.see { g.z.many([0, 0, 0, 0]) } else { g.z.many([bits(back), bits(back), bits(ui.srgb_u8_to_linear(24)), bits(1.0)]) }
+    let steps = f.steps()
+    let clear = if f.background(steps) is .Some(c) {
+        steps[0].from += 1
+        g.z.many([bits(c[0]), bits(c[1]), bits(c[2]), bits(c[3])])
+    } else if f.see { g.z.many([0, 0, 0, 0]) } else { g.z.many([bits(back), bits(back), bits(ui.srgb_u8_to_linear(24)), bits(1.0)]) }
     let info = g.z.start(43)
     g.z.u64(g.passes[if shown { 0u64 } else { 1u64 }]); g.z.u64(if shown { g.pages[page].frame } else { g.target_frame })
     for v in [0u32, 0, w, h, 1] { g.z.u32(v) }
@@ -648,7 +670,8 @@ fn Gpu.render(mut g: Gpu, f: Frame, atlas: [u8], rows: Option<(u64, u64)>, shown
     let _ = call(g.f.use_sets, g.commands, 0, g.layout, 0, 1, sets, 0, 0)
     let hand = g.z.zeros(8)
 
-    for s in f.steps() {
+    for s in steps {
+        if s.from == s.to { continue }
         if s.what == IMAGE {
             if g.pictures[s.slot].set == 0 { continue }
             put<u64>(hand, [g.pictures[s.slot].set])
