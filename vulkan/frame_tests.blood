@@ -43,3 +43,19 @@ test "a frame clear fills behind the first draw and an explicit replay can overr
     assert f.draw_with(mut p, 2, 1, [], [], 0)
     assert p.pixels() == [0xffff_ffffu32, 0]
 }
+
+test "a batch cannot reuse a missing clip from a previous frame" {
+    let rect = std.simd.f32x4.from_array([0.0, 0.0, 4.0, 1.0])
+    let none = std.simd.f16x4.splat(0.0)
+    let q = QuadInst {
+        rect, clip: std.simd.f32x4.splat(0.0), flags: 32, kind: 0, radii: none
+        border: none, fill: std.simd.f16x4.splat(1.0), second_ink: none, shadow: none
+    }
+    let clip = ClipRect { rect: std.simd.f32x4.from_array([1.0, 0.0, 2.0, 1.0]), radii: std.simd.f32x4.splat(0.0) }
+    let step = Step { what: QUAD, from: 0, to: 1 }
+    let .Some(frame) = Frame.batched(4, 1, 1.0, [q], [], [], [], [], [clip], [step]) else { assert false; return }
+    let p = paint.Surface.new()
+    assert frame.draw(mut p, 4, 1)
+    assert p.pixels() == [0u32, 0xffff_ffff, 0xffff_ffff, 0]
+    assert Frame.batched(4, 1, 1.0, [q], [], [], [], [], [], [step]).is_none()
+}
