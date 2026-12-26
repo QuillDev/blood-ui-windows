@@ -1,0 +1,10 @@
+namespace input
+
+/// Named keys for navigation, editing and shortcuts. Function numbers start at 1.
+/// Use the original Key event for phase and native state, and Text for typed characters.
+@derive(Copy, Eq, Show)
+pub enum Key {
+    Tab, Enter, Escape, Space, Backspace, Delete
+    Up, Down, Left, Right, Home, End, PageUp, PageDown
+    Function(u32)
+}

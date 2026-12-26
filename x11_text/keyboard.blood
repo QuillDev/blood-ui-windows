@@ -57,16 +57,14 @@ fn Keyboard.typed(k: Keyboard, display: u64, raw: x11.Event) -> str needs { Xkb 
         return ""
     }
     let .Key { code, down, state } = raw else { return "" }
-    if !down || display == 0 || code < 8 || code > 255 { return "" }
-    let used = 0u32
-    let sym = 0u64
-    if Xkb.lookup(display, code.to_u8(), state, mut used, mut sym) == 0 { return "" }
+    if !down { return "" }
+    let .Some((sym, used)) = lookup(display, code, state) else { return "" }
     // Control, Alt and Super shortcuts are not text. Keep modifiers used by the layout.
     if state & 0x4c & ~used != 0 {
         if c != 0 { Xkb.reset(c) }
         return ""
     }
-    if c != 0 && Xkb.feed(c, sym.to_u32()) != 0 {
+    if c != 0 && Xkb.feed(c, sym) != 0 {
         match Xkb.status(c) {
             1 => return "" // Waiting for the rest of a Compose sequence.
             2 => return composed(c)
@@ -74,7 +72,7 @@ fn Keyboard.typed(k: Keyboard, display: u64, raw: x11.Event) -> str needs { Xkb 
             _ => ()
         }
     }
-    let scalar = Xkb.scalar(sym.to_u32())
+    let scalar = Xkb.scalar(sym)
     if scalar == 0 || scalar > 0x10ffff || (scalar >= 0xd800 && scalar <= 0xdfff) { return "" }
     std.text.from_scalar(scalar)
 }

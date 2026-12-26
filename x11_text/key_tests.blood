@@ -1,0 +1,7 @@
+namespace x11_text
+
+test "Shift Tab still navigates and Num Lock digits do not move the caret" {
+    assert named(0xfe20) == .Some(.Tab)
+    assert named(0xff96) == .Some(.Left)
+    assert named(0xffb4) == .None
+}

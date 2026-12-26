@@ -1,0 +1,24 @@
+namespace android_input
+
+/// Android DEL is Backspace. MOVE_HOME moves the caret; HOME is a system action.
+pub fn key(e: input.Event) -> Option<input.Key> {
+    let .Key { code, .. } = e else { return .None }
+    if code >= 131 && code <= 142 { return .Some(.Function(code - 131 + 1)) }
+    match code {
+        19 => .Some(.Up)
+        20 => .Some(.Down)
+        21 => .Some(.Left)
+        22 => .Some(.Right)
+        61 => .Some(.Tab)
+        62 => .Some(.Space)
+        66 | 160 => .Some(.Enter)
+        67 => .Some(.Backspace)
+        92 => .Some(.PageUp)
+        93 => .Some(.PageDown)
+        111 => .Some(.Escape)
+        112 => .Some(.Delete)
+        122 => .Some(.Home)
+        123 => .Some(.End)
+        _ => .None
+    }
+}

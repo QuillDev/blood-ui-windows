@@ -1,0 +1,41 @@
+namespace x11_text
+
+/// Resolve a named key using the event's modifiers and live X11 layout. Pass
+/// `win.native().0` while processing the event, before closing the window.
+pub fn key(display: u64, e: input.Event) -> Option<input.Key> needs { Xkb } {
+    let .Key { code, state, .. } = e else { return .None }
+    let .Some((sym, _)) = lookup(display, code, state) else { return .None }
+    named(sym)
+}
+
+/// XKB returns both the keysym and the modifiers used to select it.
+fn lookup(display: u64, code: u32, state: u32) -> Option<(u32, u32)> needs { Xkb } {
+    if display == 0 || code < 8 || code > 255 { return .None }
+    let used = 0u32
+    let sym = 0u64
+    if Xkb.lookup(display, code.to_u8(), state, mut used, mut sym) == 0 { return .None }
+    .Some((sym.to_u32(), used))
+}
+
+/// Shift+Tab has its own keysym. Keypad navigation depends on Num Lock.
+fn named(sym: u32) -> Option<input.Key> {
+    if sym >= 0xffbe && sym <= 0xffc9 { return .Some(.Function(sym - 0xffbe + 1)) }
+    if sym >= 0xff91 && sym <= 0xff94 { return .Some(.Function(sym - 0xff91 + 1)) }
+    match sym {
+        0xff08 => .Some(.Backspace)
+        0xff09 | 0xfe20 | 0xff89 => .Some(.Tab)
+        0xff0d | 0xfe34 | 0xff8d => .Some(.Enter)
+        0xff1b => .Some(.Escape)
+        0x20 | 0xff80 => .Some(.Space)
+        0xff50 | 0xff95 => .Some(.Home)
+        0xff51 | 0xff96 => .Some(.Left)
+        0xff52 | 0xff97 => .Some(.Up)
+        0xff53 | 0xff98 => .Some(.Right)
+        0xff54 | 0xff99 => .Some(.Down)
+        0xff55 | 0xff9a => .Some(.PageUp)
+        0xff56 | 0xff9b => .Some(.PageDown)
+        0xff57 | 0xff9c => .Some(.End)
+        0xffff | 0xff9f => .Some(.Delete)
+        _ => .None
+    }
+}
