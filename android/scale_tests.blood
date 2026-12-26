@@ -1,0 +1,10 @@
+namespace android
+
+test "Android density scales dp sizes and ignores resource qualifiers" {
+    assert density_scale(160) == 1.0
+    assert density_scale(300) * 128.0 == 240.0
+    assert density_scale(420) * 128.0 == 336.0
+    assert density_scale(0) == 1.0
+    assert density_scale(0xfffe) == 1.0
+    assert density_scale(0xffff) == 1.0
+}
