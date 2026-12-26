@@ -12,7 +12,7 @@ pub linear struct Window {
     priv view: Object
     priv layer: Object
     priv closed: Object
-    priv presenter: metal.Presenter
+    priv renderer: Renderer
     priv queue: Input = Input {}
     priv stopped: bool = false
 }
@@ -47,34 +47,34 @@ pub fn Window.open(title: str, width: u32, height: u32) -> Window needs { std.Un
     let raw_view = AppKit.alloc(AppKit.view()) ?? fail Unavailable {}
     let view = AppKit.init_view(raw_view, rect) ?? fail Unavailable {}
     errdefer AppKit.release(view)
-    let layer = AppKit.make(AppKit.metal_layer()) ?? fail Unavailable {}
+    let closed = AppKit.make(AppKit.array()) ?? fail Unavailable {}
+    errdefer AppKit.release(closed)
+    let (layer, renderer) = open_renderer()?
     defer AppKit.release(layer)
     // Host a layer rather than asking AppKit to draw a backing layer. The view
     // owns the layer. Keep a separate view reference until the pump stops.
     AppKit.set_layer(view, layer)
     AppKit.wants_layer(view, 1)
+    AppKit.redraw_policy(view, 0)
     AppKit.set_view(handle, view)
     AppKit.center(handle)
 
     // Observe only this window. A one-element inbox distinguishes a real close
     // from hiding, switching Spaces or minimizing, without a native callback.
-    let closed = AppKit.make(AppKit.array()) ?? fail Unavailable {}
-    errdefer AppKit.release(closed)
-    let presenter = metal.Presenter.open(layer.raw) ?? fail Unavailable {}
     AppKit.watch(notifications(), closed, AppKit.selector(c"addObject:"), AppKit.closing().read(), handle)
     AppKit.show(handle, 0)
     AppKit.activate(app)
-    let win = Window { app, mode: AppKit.mode().read(), handle, view, layer, closed, presenter: move presenter }
+    let win = Window { app, mode: AppKit.mode().read(), handle, view, layer, closed, renderer: move renderer }
     win.refresh()
     move win
 }
 
 pub fn Window.close(move win: Window) needs { AppKit, metal.Metal } {
-    let Window { handle, view, closed, presenter, .. } = win
+    let Window { handle, view, closed, renderer, .. } = win
     let pool = AppKit.pool()
     defer AppKit.drain(pool)
     AppKit.unwatch(notifications(), closed)
-    metal.Presenter.close(move presenter)
+    close_renderer(move renderer)
     if AppKit.count(closed) == 0 { AppKit.close(handle) }
     AppKit.release(view)
     AppKit.release(closed)
@@ -84,10 +84,11 @@ pub fn Window.close(move win: Window) needs { AppKit, metal.Metal } {
 pub fn Window.size(win: Window) -> Option<(u32, u32)> { win.queue.size }
 pub fn Window.scale(win: Window) -> f32 { win.queue.scale.to_f32() }
 
-/// Reject stale sizes, hidden windows and frames submitted after Close.
-pub fn Window.present(mut win: Window, pixels: [u32], width: u32, height: u32) -> bool needs { metal.Metal } {
+/// Present top-down premultiplied sRGB 0xAARRGGBB pixels. If Metal was
+/// unavailable at open, the window copies frames to a Core Graphics image.
+pub fn Window.present(mut win: Window, pixels: [u32], width: u32, height: u32) -> bool needs { AppKit, metal.Metal } {
     let .Some((w, h)) = win.size() else { return false }
-    width == w && height == h && win.presenter.present(pixels, w, h)
+    width == w && height == h && present_frame(mut win.renderer, win.layer, pixels, w, h)
 }
 
 priv fn Window.bounds(win: Window) -> Rect needs { AppKit } {
