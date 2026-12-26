@@ -5,7 +5,7 @@ namespace host
 struct BitmapInfo { size: u32 = 40, w: i32, h: i32, planes: u16 = 1, depth: u16 = 32, how: u32 = 0, bytes: u32 = 0, x: i32 = 0, y: i32 = 0, used: u32 = 0, key: u32 = 0, colours: u32 = 0 }
 /// Memory Windows can copy to the screen, `at` being its first pixel.
 @repr(C) @derive(Copy)
-struct Canvas { dc: u64 = 0, bitmap: u64 = 0, at: u64 = 0, w: u32 = 0, h: u32 = 0 }
+struct Canvas { dc: u64 = 0, bitmap: u64 = 0, at: u64 = 0, w: u32 = 0, h: u32 = 0, shown: bool = false }
 
 fn Canvas.drop(c: Canvas) needs { Win } {
     if c.dc != 0 { let _ = Win.delete_dc(c.dc) }
@@ -26,13 +26,55 @@ fn Host.canvas(h: Host, w: u32, tall: u32) -> Canvas needs { std.Unsafe, Win } {
     c
 }
 
-/// Copies the pixels at `from` to the window.
+/// UpdateLayeredWindowIndirect takes a dirty rectangle. Do not resize the window on a partial update.
+fn Canvas.update(c: Canvas, window: u64, top: u64, bottom: u64) -> bool needs { std.Unsafe, Win } {
+    let z = Zone.new(128)
+    if z.base == 0 { return false }
+    defer Win.release(z.base)
+    let size = z.many([c.w, c.h])
+    let start = z.many([0, 0])
+    let mix = z.many([0x01ff_0000])
+    let area = z.many([0, top.to_u32(), c.w, bottom.to_u32()])
+    let info = z.list([80, 0, 0, size, c.dc, start, 0, mix, 0x0a, area])
+    Win.update_area(window, info) != 0
+}
+fn Canvas.same_row(c: Canvas, from: u64, row: u64) -> bool needs { std.Unsafe } {
+    let offset = 4 * row * c.w.to_u64()
+    // A row can start on a four-byte boundary, so load arrays instead of aligned SIMD pointers.
+    let a = std.ffi.Ptr.from_raw<[u32; 4]>(c.at + offset)
+    let b = std.ffi.Ptr.from_raw<[u32; 4]>(from + offset)
+    let groups = c.w.to_u64() / 4
+    for i in 0..groups {
+        let x = std.simd.u32x4.from_array(a.read_at(i))
+        let y = std.simd.u32x4.from_array(b.read_at(i))
+        if (x != y).any() { return false }
+    }
+    let p = std.ffi.Ptr.from_raw<u32>(c.at + offset)
+    let q = std.ffi.Ptr.from_raw<u32>(from + offset)
+    for i in groups * 4..c.w.to_u64() { if p.read_at(i) != q.read_at(i) { return false } }
+    true
+}
+
+/// After the first successful update, Windows keeps the unchanged rows of a layered window.
 fn Host.show(h: Host, from: u64, w: u32, tall: u32) -> bool needs { std.Unsafe, Win } {
     let c = h.canvas(w, tall)
     if c.at == 0 || from == 0 { return false }
     let _ = Win.gdi_flush()
-    let _ = Win.copy(c.at, from, w.to_u64() * tall.to_u64() * 4)
-    let ok = h.repaint()
+    let s = h.read()
+    let row = w.to_u64() * 4
+    let top: u64 = 0
+    let bottom = tall.to_u64()
+    if s.layered && c.shown {
+        while top < bottom && c.same_row(from, top) { top += 1 }
+        while bottom > top && c.same_row(from, bottom - 1) { bottom -= 1 }
+    }
+    let ok = true
+    if top < bottom {
+        let _ = Win.copy(c.at + row * top, from + row * top, row * (bottom - top))
+        let part = top > 0 || bottom < tall.to_u64()
+        ok = (part && c.update(s.window, top, bottom)) || h.repaint()
+        if s.layered && c.shown != ok { h.edit { mut s => s.canvas.shown = ok } }
+    }
     // Keeps a moving window in step with the screen.
     if h.read().animating { let _ = Win.wait_screen() }
     ok
