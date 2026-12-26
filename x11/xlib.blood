@@ -17,6 +17,7 @@ pub extern service Xlib {
     @target(os: "linux") fn next(d: u64, @ptr mut event: [u64]) -> i32 = "XNextEvent";
     @target(os: "linux") fn check_typed(d: u64, window: u64, kind: i32, @ptr mut event: [u64]) -> i32 = "XCheckTypedWindowEvent";
     @target(os: "linux") fn resource(d: u64, program: std.ffi.CStr, option: std.ffi.CStr) -> u64 = "XGetDefault";
+    @target(os: "linux") fn detectable_repeat(d: u64, enabled: i32, mut supported: i32) -> i32 = "XkbSetDetectableAutoRepeat";
 
     @target(os: "linux") fn visual(d: u64, screen: i32) -> u64 = "XDefaultVisual";
     @target(os: "linux") fn depth(d: u64, screen: i32) -> u32 = "XDefaultDepth";

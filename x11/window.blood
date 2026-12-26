@@ -38,6 +38,14 @@ pub fn Window.open(title: std.ffi.CStr, w: u32, h: u32) -> Window needs { Xlib }
 /// Borrow the display and window ID. Destroy any native surfaces before closing the window.
 pub fn Window.native(win: Window) -> (u64, u64) { (win.display, win.id) }
 
+/// When enabled, holding a key sends repeated presses and only one release.
+/// Applies to this display connection. Returns whether XKB accepted the requested mode.
+pub fn Window.detectable_repeat(win: Window, enabled: bool) -> bool needs { Xlib } {
+    let supported = 0i32
+    let active = Xlib.detectable_repeat(win.display, if enabled { 1 } else { 0 }, mut supported)
+    supported != 0 && (active != 0) == enabled
+}
+
 /// Read the desktop Xft.dpi hint from this connection, not a per-monitor scale.
 /// Fall back to 1x unless the hint is 48 to 768 dpi. Sizes and input stay in pixels.
 pub fn Window.scale(win: Window) -> f32 needs { Xlib } {

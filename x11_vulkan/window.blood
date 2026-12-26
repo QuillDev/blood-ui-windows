@@ -43,6 +43,11 @@ pub fn Window.next_input(mut win: Window, wait: bool) -> Option<x11.Input> needs
     event
 }
 
+/// Request repeated presses without synthetic releases on this window.
+pub fn Window.detectable_repeat(win: Window, enabled: bool) -> bool needs { x11.Xlib } {
+    win.window.detectable_repeat(enabled)
+}
+
 /// Retain tightly packed RGBA pixels in a zero-based image slot across device loss.
 pub fn Window.upload(mut win: Window, slot: u64, move picture: paint.Bitmap) -> bool {
     win.renderer.upload(slot, move picture)
