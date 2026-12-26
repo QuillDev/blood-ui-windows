@@ -8,13 +8,17 @@ pub fn message(w: u64, kind: u32, a: u64, b: u64) -> u64 {
         let queue = Win.get(w, USER_DATA)
         if queue == 0 { return Win.default_message(w, kind, a, b) }
         if kind == 0x109 && a == 0xffff { return 1 }
+        if kind == 0x102 || kind == 0x109 {
+            // Ctrl and Windows shortcuts can still produce printable characters. AltGr is Ctrl+Right Alt.
+            let control = Win.key_state(0x11) < 0
+            let altgr = control && Win.key_state(0xa5) < 0
+            if !altgr && (control || Win.key_state(0x5b) < 0 || Win.key_state(0x5c) < 0) {
+                std.hot.with_box_mut<Queue, ()>(queue) { mut q => q.high = 0 }
+                return 0
+            }
+        }
         // No menu bar. Keep Alt+Space for the system menu, but do not enter a modal loop on Alt.
         if kind == 0x112 && a & 0xfff0 == 0xf100 && b != 0x20 { return 0 }
-        if kind == 0x2e0 && b != 0 {
-            let r = std.ffi.Ptr.from_raw<Rect>(b).read()
-            let _ = Win.place(w, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x14)
-            return 0
-        }
         if kind == 0x20a || kind == 0x20e {
             let pt = Point { x: signed(b), y: signed(b >> 16) }
             if Win.to_client(w, mut pt) != 0 {
@@ -36,6 +40,13 @@ pub fn message(w: u64, kind: u32, a: u64, b: u64) -> u64 {
             0x0f => { let _ = Win.validate(w, 0); return 0 }
             0x10 | 0x102 | 0x109 => return 0
             0x82 => { let _ = Win.set(w, USER_DATA, 0) }
+            0x2e0 => {
+                if b != 0 {
+                    let r = std.ffi.Ptr.from_raw<Rect>(b).read()
+                    let _ = Win.place(w, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x14)
+                }
+                return 0
+            }
             0x201 | 0x204 | 0x207 | 0x20b => { let _ = Win.capture(w); return if kind == 0x20b { 1 } else { 0 } }
             0x202 | 0x205 | 0x208 | 0x20c => {
                 if a & BUTTONS == 0 && Win.captured() == w { let _ = Win.release_capture() }

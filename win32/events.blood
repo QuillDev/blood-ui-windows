@@ -12,6 +12,7 @@ struct Queue {
     dragging: bool = false
     pointer: Point = Point { x: 0, y: 0 }
     size: [u32; 2] = [0, 0]
+    dpi: u32 = 96
 }
 
 fn Queue.push(mut q: Queue, event: input.Event) {
@@ -27,8 +28,9 @@ fn Queue.push(mut q: Queue, event: input.Event) {
     q.events.push_back(event)
 }
 
-fn Queue.resize(mut q: Queue, width: u32, height: u32) {
-    if [width, height] == q.size { return }
+fn Queue.resize(mut q: Queue, width: u32, height: u32, dpi: u32) {
+    if [width, height] == q.size && dpi == q.dpi { return }
+    q.dpi = dpi
     q.size = [width, height]
     if width > 0 && height > 0 { q.push(.Resize { width, height }) }
 }
@@ -58,7 +60,12 @@ fn Queue.receive(mut q: Queue, kind: u32, a: u64, b: u64) {
         0x05 => {
             let width = (b & 0xffff).to_u32()
             let height = ((b >> 16) & 0xffff).to_u32()
-            if a == 1 { q.size = [0, 0] } else { q.resize(width, height) }
+            if a == 1 { q.size = [0, 0] } else { q.resize(width, height, q.dpi) }
+        }
+        0x2e0 => {
+            // A scale change needs layout even if SetWindowPos leaves the client size alone.
+            let dpi = ((a >> 16) & 0xffff).to_u32()
+            if dpi != 0 { q.resize(q.size[0], q.size[1], dpi) }
         }
         0x07 | 0x08 => { q.high = 0; q.push(.Focus { active: kind == 7 }) }
         0x0f => q.push(.Redraw)
