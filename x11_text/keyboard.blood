@@ -1,0 +1,88 @@
+namespace x11_text
+
+pub extern service Xkb {
+    @target(os: "linux") fn lookup(display: u64, code: u8, state: u32, mut used: u32, mut sym: u64) -> i32 = "XkbLookupKeySym";
+    @target(os: "linux") fn scalar(sym: u32) -> u32 = "xkb_keysym_to_utf32";
+    @target(os: "linux") fn context(flags: u32) -> u64 = "xkb_context_new";
+    @target(os: "linux") fn drop_context(context: u64) = "xkb_context_unref";
+    @target(os: "linux") fn table(context: u64, locale: std.ffi.CStr, flags: u32) -> u64 = "xkb_compose_table_new_from_locale";
+    @target(os: "linux") fn drop_table(table: u64) = "xkb_compose_table_unref";
+    @target(os: "linux") fn compose(table: u64, flags: u32) -> u64 = "xkb_compose_state_new";
+    @target(os: "linux") fn release(state: u64) = "xkb_compose_state_unref";
+    @target(os: "linux") fn feed(state: u64, sym: u32) -> i32 = "xkb_compose_state_feed";
+    @target(os: "linux") fn status(state: u64) -> i32 = "xkb_compose_state_get_status";
+    @target(os: "linux") fn reset(state: u64) = "xkb_compose_state_reset";
+    @target(os: "linux") fn text(state: u64, @ptr mut out: [u8], size: u64) -> i32 = "xkb_compose_state_get_utf8";
+}
+
+/// Use one keyboard per window. Compose state never spans two windows.
+pub linear struct Keyboard { priv compose: u64 }
+
+/// Missing Compose data only disables dead keys. Plain typing still works.
+pub fn Keyboard.open(locale: std.ffi.CStr) -> Keyboard needs { Xkb } {
+    let context = Xkb.context(0)
+    if context == 0 { return Keyboard { compose: 0 } }
+    defer Xkb.drop_context(context)
+    let table = Xkb.table(context, locale, 0)
+    if table == 0 { return Keyboard { compose: 0 } }
+    defer Xkb.drop_table(table)
+    Keyboard { compose: Xkb.compose(table, 0) }
+}
+
+pub fn Keyboard.close(move keyboard: Keyboard) needs { Xkb } {
+    let Keyboard { compose } = keyboard
+    if compose != 0 { Xkb.release(compose) }
+}
+
+/// Pass the live window's display (`win.native().0`) and each event in order.
+/// Emit the original portable event, then any Unicode text it produced.
+pub fn Keyboard.feed(k: Keyboard, display: u64, raw: x11.Event, emit: |input.Event| -> () from { emit }) needs { Xkb } {
+    // Resolve before calling the app, which may close its display.
+    let text = k.typed(display, raw)
+    emit(x11_input.event(raw))
+    for scalar in text.chars() {
+        if scalar >= 32 && (scalar < 127 || scalar >= 160) { emit(.Text { scalar }) }
+    }
+}
+
+fn Keyboard.typed(k: Keyboard, display: u64, raw: x11.Event) -> str needs { Xkb } {
+    let c = k.compose
+    if raw is .Focus { active: false } || raw is .Close {
+        if c != 0 { Xkb.reset(c) }
+        return ""
+    }
+    let .Key { code, down, state } = raw else { return "" }
+    if !down || display == 0 || code < 8 || code > 255 { return "" }
+    let used = 0u32
+    let sym = 0u64
+    if Xkb.lookup(display, code.to_u8(), state, mut used, mut sym) == 0 { return "" }
+    // Control, Alt and Super shortcuts are not text. Keep modifiers used by the layout.
+    if state & 0x4c & ~used != 0 {
+        if c != 0 { Xkb.reset(c) }
+        return ""
+    }
+    if c != 0 && Xkb.feed(c, sym.to_u32()) != 0 {
+        match Xkb.status(c) {
+            1 => return "" // Waiting for the rest of a Compose sequence.
+            2 => return composed(c)
+            3 => { Xkb.reset(c); return "" } // Cancelled.
+            _ => ()
+        }
+    }
+    let scalar = Xkb.scalar(sym.to_u32())
+    if scalar == 0 || scalar > 0x10ffff || (scalar >= 0xd800 && scalar <= 0xdfff) { return "" }
+    std.text.from_scalar(scalar)
+}
+
+/// A Compose sequence can produce more than one Unicode scalar.
+fn composed(c: u64) -> str needs { Xkb } {
+    defer Xkb.reset(c)
+    let out: Vec<u8> = []
+    let n = Xkb.text(c, mut out, 0)
+    if n <= 0 { return "" }
+    let size = n.to_u64() + 1
+    out = Vec.filled(size, 0)
+    if Xkb.text(c, mut out, size) != n { return "" }
+    out.truncate(n.to_u64())
+    std.text.from_utf8(out) ?? ""
+}
