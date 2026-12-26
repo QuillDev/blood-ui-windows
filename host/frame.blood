@@ -15,8 +15,15 @@ fn inset_frame(window: u64, at: u64) needs { std.Unsafe, Win } {
 fn Host.wheel(h: Host, delta: i32, sideways: bool) needs { std.Unsafe, Win } {
     let lines: u32 = if sideways { 1 } else { 3 }
     let _ = Win.parameter(if sideways { 0x6c } else { 0x68 }, 0, mut lines, 0)
-    let step = if lines == 0xffff_ffff { h.read().h.to_f32() * 0.875 } else { lines.to_f32() * 100.0 / 3.0 }
-    let amount = sixteenths(delta.to_f32() * step / 120.0)
+    let step = if !sideways && lines == 0xffff_ffff {
+        // Page scrolling uses the visible height in Windows points, before app zoom.
+        let w = h.read().window
+        let r = Rect {}
+        let _ = Win.client_rect(w, mut r)
+        let dpi = Win.dpi_of(w)
+        0.875 * (r.bottom - r.top).to_f64() * 96.0 / (if dpi == 0 { 96.0 } else { dpi.to_f64() })
+    } else { lines.to_f64() * 100.0 / 3.0 }
+    let amount = sixteenths(delta.to_f64() / 120.0 * step)
     let mods = mods_now() | (if delta % 120 == 0 { 0 } else { ui.engine.WHEEL_PRECISE })
     let _ = if sideways { h.push(SCROLL, mods, -amount) } else { h.push(SCROLL, mods, 0, amount) }
 }
@@ -30,14 +37,14 @@ pub fn blood_ui_window_act(host: u64, act: u64, edges: u64) -> u64 {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let w = h.read().window
-        if w == 0 { return 0 }
+        if w == 0 || edges > 10 { return 0 }
         if act == 1 || act == 2 {
             let how = if act == 1 { 6 } else if Win.maximized(w) != 0 { 9 } else { 3 }
             return if Win.show_async(w, how) != 0 { 1 } else { 0 }
         }
         // Translate the kit's edge bits (top, bottom, left, right) to Windows hit tests.
         let hits: [u64; 11] = [0, 12, 15, 0, 10, 13, 16, 0, 11, 14, 17]
-        let hit = if act == 3 { 2 } else if act == 4 && edges < 11 { hits[edges] } else { 0 }
+        let hit = if act == 3 { 2 } else if act == 4 { hits[edges] } else { 0 }
         let at = Point {}
         if hit == 0 || Win.cursor_at(mut at) == 0 { return 0 }
         if Win.captured() == w { let _ = Win.release_capture() }

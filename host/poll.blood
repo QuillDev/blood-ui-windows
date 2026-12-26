@@ -14,18 +14,39 @@ fn thread_hosts() -> Vec<Host> needs { Win } {
     out
 }
 
-/// Space is a key and a character. It arrives as the key, unless it finishes an accent.
-fn space_types(m: Message) -> (bool, bool) needs { Win } {
-    if m.kind != 0x100 || m.a != 0x20 || !types(mods_now(), altgr()) { return (true, true) }
-    let keys: Vec<u8> = Vec.filled(256, 0)
-    if Win.all_keys(mut keys) == 0 { return (false, true) }
-    let out: Vec<u16> = Vec.filled(4, 0)
-    // 4 looks without using up a waiting accent.
-    let n = Win.key_text(0x20, ((m.b >> 16) & 0xff).to_u32(), keys, mut out, 4, 4, Win.key_layout(0))
-    if n == 1 && out[0] == 0x20 { (false, true) } else { (true, n == 0) }
+/// Space usually arrives as a key. A dead key or a composed character goes through translation instead.
+fn space_types(m: Message) -> (bool, bool) needs { std.Unsafe, Win } {
+    if m.kind != 0x100 || m.a != 0x20 { return (true, true) }
+    let alt = altgr()
+    if !types(mods_now(), alt) { return (true, true) }
+    // Don't interfere with other windows on this thread.
+    for h in thread_hosts() {
+        if h.read().window != m.window { continue }
+        let keys: Vec<u8> = Vec.filled(256, 0)
+        let out: Vec<u16> = Vec.filled(4, 0)
+        let ok = Win.all_keys(mut keys) != 0
+        // Flag 4 previews translation without using up a waiting accent.
+        let scan = ((m.b >> 16) & 0xff).to_u32()
+        let n = if ok { Win.key_text(0x20, scan, keys, mut out, 4, 4, Win.key_layout(0)) } else { 0 }
+        if !ok || (!alt && n == 1 && out[0] == 0x20) {
+            h.edit { mut s => s.half = 0 }
+            return (false, true)
+        }
+        if n < 0 || has_character(out, n) { let _ = h.tell_mods(); return (true, false) }
+        return (true, true)
+    }
+    (true, true)
 }
 
-fn pump() needs { Win } {
+fn has_character(units: [u16], n: i32) -> bool {
+    let half: u32 = 0
+    for i in 0..std.num.min(n.to_u64(), units.len()) {
+        if character(mut half, units[i].to_u64()) != 0 { return true }
+    }
+    false
+}
+
+fn pump() needs { std.Unsafe, Win } {
     let m = Message {}
     while Win.next_message(mut m, 0, 0, 0, 1) != 0 {
         if m.kind == 0x12 { break }
@@ -45,6 +66,8 @@ fn Host.poll(h: Host, wait: u64, mut out: [ui.engine.HostEvent]) -> u64 needs { 
     let s = h.read()
     Win.lock(h.at)
     let idle = Win.inbox_idle(h.inbox_at()) != 0
+    // Discard the previous poll's wake before a new event can enter the queue.
+    if idle && limit != 0 && s.wake_event != 0 { let _ = Win.reset_event(s.wake_event) }
     Win.unlock(h.at)
     let ticking = !s.headless && (s.animating || (s.frame_limit != 0 && !s.quit_sent))
     let at = now()
@@ -70,6 +93,18 @@ fn Host.poll(h: Host, wait: u64, mut out: [ui.engine.HostEvent]) -> u64 needs { 
     n
 }
 
+/// A layout callback can't reenter the message loop, even through another headless window.
+/// The process's local atom table lets us mark the calling thread across the callback.
+fn live_name() -> Vec<u16> needs { Win } { wide("BloodUi.Live.${Win.thread()}") }
+fn in_live_resize() -> bool needs { Win } { Win.find_wide_atom(live_name()) != 0 }
+
+fn Host.live_resize(h: Host, live: u64, e: ui.engine.HostEvent, ctx: u64) -> bool needs { Win } {
+    let atom = Win.add_wide_atom(live_name())
+    if atom == 0 { return false }
+    defer { let _ = Win.delete_atom(atom) }
+    Win.live(live, h.at, e, ctx) != 0
+}
+
 /// The same, but `live` hears about size changes at once, even while Windows is dragging the window.
 fn Host.poll_live(h: Host, wait: u64, mut out: [ui.engine.HostEvent], live: u64, ctx: u64) -> u64 needs { std.Unsafe, Win } {
     let all = thread_hosts()
@@ -80,11 +115,18 @@ fn Host.poll_live(h: Host, wait: u64, mut out: [ui.engine.HostEvent], live: u64,
     let kept: u64 = 0
     for i in 0..n {
         let e = out[i]
-        if e.kind == RESIZE && h.alive() {
-            h.edit { mut s => s.in_live = true; s.live_depth += 1 }
-            let done = Win.live(live, h.at, e, ctx)
-            h.edit { mut s => s.in_live = false; s.live_depth -= 1 }
-            if done != 0 { continue }
+        if e.kind == RESIZE {
+            if !h.alive() { break }
+            // Queued resizes, including headless ones, may not have gone through Windows' size limits.
+            h.edit { mut s =>
+                let w = std.f32.clamp(e.a.to_f32() / 16.0, std.f32.max(10.0, s.least_w), BIGGEST.to_f32())
+                let tall = std.f32.clamp(e.b.to_f32() / 16.0, std.f32.max(10.0, s.least_h), BIGGEST.to_f32())
+                s.w = round(w).to_u32()
+                s.h = round(tall).to_u32()
+                e.a = round(w * 16.0)
+                e.b = round(tall * 16.0)
+            }
+            if h.live_resize(live, e, ctx) { continue }
         }
         out[kept] = e
         kept += 1

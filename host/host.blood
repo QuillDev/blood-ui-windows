@@ -42,11 +42,19 @@ pub fn blood_ui_adopt(host: u64) -> u64 {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
         let s = h.read()
-        if s.in_live { return 0 }
         if !s.headless && s.thread != Win.thread() { Win.set_error(5); return 0 }
-        for id in s.hotkeys { if id != 0 && s.window != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
+        if s.live != 0 || in_live_resize() { return 0 }
+        if s.window != 0 {
+            for id in s.hotkeys { if id != 0 { let _ = Win.drop_hotkey(s.window, id.to_i32()) } }
+            // Discard stale hotkeys. WM_QUIT bypasses the filter, so look before removing.
+            let m = Message {}
+            while Win.next_message(mut m, s.window, 0x312, 0x312, 0) != 0 && m.kind == 0x312 {
+                let _ = Win.next_message(mut m, s.window, 0x312, 0x312, 1)
+            }
+        }
         h.cancel_ime()
         let arrow = Win.load_cursor(0, 32_512)
+        if s.window != 0 && s.cursor != arrow { let _ = Win.set_cursor(arrow) }
         let reader = new_tree(host, "")
         tree_close(s.reader)
         h.stop_script()
@@ -60,16 +68,8 @@ pub fn blood_ui_adopt(host: u64) -> u64 {
         }
         h.tell_reader()
         let at = now()
-        h.inbox { mut q =>
-            // Only a quit carries over to the new owner.
-            for i in 0..q.count { let e = q.ring[q.slot(i)]; if e.kind == QUIT { q.quit = true; q.quit_mods = q.quit_mods | e.mods; q.quit_at = e.t_ns } }
-            q.count = 0
-            q.preedit_len = 0
-            q.commit_count = 0
-            q.settle_quit()
-            let _ = q.push(event(RESIZE, 0, (s.w * 16).to_i32(), (s.h * 16).to_i32(), at))
-            let _ = q.push(event(if s.headless || s.focused { FOCUS } else { BLUR }, 0, 0, 0, at))
-        }
+        let current = h.read()
+        h.inbox { mut q => q.adopt(current.w, current.h, current.headless || current.focused, at) }
         h.wake(false)
         host
     } }
@@ -135,7 +135,7 @@ pub fn blood_ui_set_logical_size(host: u64, w_pt: u32, h_pt: u32) {
             s.w = size_limit(std.num.max(w_pt, std.f32.ceil(s.least_w).to_u32()))
             s.h = size_limit(std.num.max(h_pt, std.f32.ceil(s.least_h).to_u32()))
         }
-        h.fit_window()
+        h.apply_size()
         if h.keep_on_screen() { h.tell_size() }
         let _ = s
     } }
@@ -155,7 +155,7 @@ pub fn blood_ui_set_min_size(host: u64, min_w_pt: f32, min_h_pt: f32) -> u64 {
             s.h = std.num.max(s.h, std.f32.ceil(s.least_h).to_u32())
         }
         let n = h.read()
-        if n.w != s.w || n.h != s.h { h.fit_window() }
+        if n.w != s.w || n.h != s.h { h.apply_size() }
         1
     } }
 }
@@ -190,8 +190,7 @@ pub fn blood_ui_toggle_fullscreen(host: u64) -> u64 {
     provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
-        let s = h.read()
-        if !s.in_live && h.toggle_fullscreen() { 1 } else { 0 }
+        if h.toggle_fullscreen() { 1 } else { 0 }
     } }
 }
 @target(os: "windows")
@@ -213,8 +212,7 @@ pub fn blood_ui_poll(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]) -> 
     provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
-        let s = h.read()
-        if s.in_live { 0 } else { h.poll(wait_ms, mut ev) }
+        if in_live_resize() { 0 } else { h.poll(wait_ms, mut ev) }
     } }
 }
 @target(os: "windows")
@@ -223,16 +221,14 @@ pub fn blood_ui_poll_live(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]
     provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
-        let s = h.read()
-        if s.in_live { 0 } else { h.poll_live(wait_ms, mut ev, if on_live is .Some(f) { f.raw() } else { 0 }, ctx) }
+        if in_live_resize() { 0 } else { h.poll_live(wait_ms, mut ev, if on_live is .Some(f) { f.raw() } else { 0 }, ctx) }
     } }
 }
 @target(os: "windows")
 @export("blood_ui_wait")
 pub fn blood_ui_wait(wait_ms: u64) {
     provide { std.Unsafe } { provide { Win, Words, Reader } {
-        if wait_ms == 0 { return }
-        for h in thread_hosts() { if h.read().in_live { return } }
+        if wait_ms == 0 || in_live_resize() { return }
         let _ = Win.wait_input(0, [0], std.num.min(wait_ms, 2000).to_u32(), 0x4ff, 4)
         pump()
     } }
