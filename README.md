@@ -1,4 +1,4 @@
-# blood-ui-windows
+# nako-renderer
 
 Native drawing and input in [Blood](https://github.com/anomalyco/blood). Use the portable packages without a UI toolkit, or use `host` with Blood’s `ui` on Windows.
 
@@ -67,7 +67,7 @@ blood build gallery --target x86_64-pc-windows-msvc -o gallery.exe
 
 `counter` is a window with one button. `gallery` is Blood's checklist example.
 
-Pin this repository as a submodule and list `host`, `paint`, `recovery` and `vulkan` as workspace members. The Windows calls require workspace access to `std.Unsafe`. Use one copy of the UI kit: either the example packages under `pkg` listed in `workspace.blood`, or a compatible kit such as `nako-blood-ui/kit` without a second Windows host. Depend on both `ui` and `host`:
+Pin this repository as a submodule and list `host`, `paint`, `recovery` and `vulkan` as workspace members. The Windows calls require workspace access to `std.Unsafe`. Use one copy of the UI kit: either the example packages under `pkg` listed in `workspace.blood`, or a compatible kit such as `nako-ui/kit` without a second Windows host. Depend on both `ui` and `host`:
 
 ```
 Dep { name: "ui", allow_ffi: true }
