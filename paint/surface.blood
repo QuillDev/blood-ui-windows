@@ -465,7 +465,8 @@ pub fn Surface.glyph(mut p: Surface, g: Glyph, atlas: [u8], clip: Clip) {
     let across = pixels_in(x0, x0 + size[0] + std.f32.ceil(fx) - 0.5, 1.0, p.w)
     let down = pixels_in(y0, y0 + size[1] + std.f32.ceil(fy) - 0.5, 1.0, p.h)
     let (x, y) = cut.narrow(v, across, down, p)
-    let feather = g.feather
+    // The mask uses physical pixels, but both the clip and its fade are in viewport points.
+    let feather = if cut.any { g.feather } else { 0 }
     let still = fx == 0.0 && fy == 0.0
     if p.ink.mix.lin != lin || p.ink.mix.on != on {
         p.ink.mix = text_mix(lin, on)
@@ -477,7 +478,7 @@ pub fn Surface.glyph(mut p: Surface, g: Glyph, atlas: [u8], clip: Clip) {
     }
     for j in y.0..y.1 {
         let cj = j.to_i64() - y0.to_i64()
-        let pty = (j.to_f32() + 0.5) / v.scale
+        let pty = (j.to_f32() + 0.5) / v.ky
         let fade: f32 = 1.0
         if feather != 0 { fade = sat(small(pty - cut.y, cut.y1 - pty) * 64.0 / feather.to_f32()) }
         for i in x.0..x.1 {
@@ -499,7 +500,7 @@ pub fn Surface.glyph(mut p: Surface, g: Glyph, atlas: [u8], clip: Clip) {
                 k = p.ink.mix.cover(c)
             }
             k = k * fade
-            if cut.most > 0.01 { k = k * cut.cover((i.to_f32() + 0.5) / v.scale, pty, v.aa) }
+            if cut.most > 0.01 { k = k * cut.cover((i.to_f32() + 0.5) / v.kx, pty, v.aa) }
             if k > 0.002 { p.lay(j * p.w + i, times(color, k)) }
         }
     }
