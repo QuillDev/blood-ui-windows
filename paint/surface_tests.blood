@@ -32,3 +32,16 @@ test "adjacent pictures do not blend twice on a half-pixel seam" {
     }
     assert p.pixels() == [0xffbc_0000u32, 0xffbc_0000, 0xffbc_0000]
 }
+
+test "a curve that doubles back keeps the round cap at its shared endpoint" {
+    let p = Surface.new()
+    assert p.begin(12, 3, (12, 3), 1.0, 0)
+    p.stroke(Stroke {
+        ctrl: std.simd.f32x4.from_array([2.5, 1.5, 16.5, 1.5])
+        end_w: std.simd.f32x4.from_array([2.5, 1.5, 1.0, 14.0])
+        arc: std.simd.f32x4.from_array([0.0, 1.0, 0.0, 0.0]).to_f16()
+        ink: std.simd.f16x4.splat(1.0), kind: 1, caps: 1
+    }, Clip {})
+    assert p.pixels()[12] == 0
+    assert p.pixels()[14] == 0xffff_ffff
+}
