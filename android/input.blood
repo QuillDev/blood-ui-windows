@@ -19,20 +19,39 @@ pub fn detach(queue: u64) needs { Ndk } { Ndk.detach(queue) }
 /// Run in the looper callback. Finish each event once, except for keys handed
 /// off to the input method. Return whether the app consumed anything this batch.
 pub fn drain(queue: u64, handle: |Event| -> bool from { handle }) -> bool needs { Ndk } {
+    drain_with_motion(queue) { e, _ => handle(e) }
+}
+
+/// Native state reported alongside each pointer. Axis values are per scroll event,
+/// not positions. The undirected scroll axis comes from devices such as rotary dials.
+@derive(Copy, Show)
+pub struct Motion {
+    buttons: i32 = 0, modifiers: i32 = 0
+    horizontal: f32 = 0.0, vertical: f32 = 0.0, scroll: f32 = 0.0
+}
+
+/// Like `drain`, with raw button and modifier masks and scroll axes. Keys get empty motion.
+pub fn drain_with_motion(queue: u64, handle: |Event, Motion| -> bool from { handle }) -> bool needs { Ndk } {
     let consumed = false
     let event = 0u64
     while Ndk.next(queue, mut event) >= 0 {
         if Ndk.pre_dispatch(queue, event) != 0 { continue }
         let handled = false
         match Ndk.kind(event) {
-            1 => handled = handle(.Key { code: Ndk.key_code(event), action: Ndk.key_action(event), modifiers: Ndk.modifiers(event) })
+            1 => handled = handle(.Key { code: Ndk.key_code(event), action: Ndk.key_action(event), modifiers: Ndk.modifiers(event) }, Motion {})
             2 => {
                 let action = Ndk.action(event)
                 let count = Ndk.count(event)
                 let range = pointers(action, count)
+                let motion = Motion { buttons: Ndk.buttons(event), modifiers: Ndk.motion_modifiers(event) }
                 for i in range.0..range.1 {
                     let e = Event.Pointer { id: Ndk.id(event, i), action: action & 255, x: Ndk.x(event, i), y: Ndk.y(event, i) }
-                    if handle(e) { handled = true }
+                    if action & 255 == 8 {
+                        motion.horizontal = Ndk.axis(event, 10, i)
+                        motion.vertical = Ndk.axis(event, 9, i)
+                        motion.scroll = Ndk.axis(event, 26, i)
+                    }
+                    if handle(e, motion) { handled = true }
                 }
             }
             _ => ()

@@ -22,6 +22,9 @@ pub extern service Ndk {
     fn key_action(event: u64) -> i32 = "AKeyEvent_getAction";
     fn modifiers(event: u64) -> i32 = "AKeyEvent_getMetaState";
     fn action(event: u64) -> i32 = "AMotionEvent_getAction";
+    fn motion_modifiers(event: u64) -> i32 = "AMotionEvent_getMetaState";
+    fn buttons(event: u64) -> i32 = "AMotionEvent_getButtonState";
+    fn axis(event: u64, axis: i32, index: u64) -> f32 = "AMotionEvent_getAxisValue";
     fn count(event: u64) -> u64 = "AMotionEvent_getPointerCount";
     fn id(event: u64, index: u64) -> i32 = "AMotionEvent_getPointerId";
     fn x(event: u64, index: u64) -> f32 = "AMotionEvent_getX";

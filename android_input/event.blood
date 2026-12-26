@@ -1,15 +1,33 @@
 namespace android_input
 
-/// Convert one event from `android.drain`. Keep the original action.
-/// `android.Event` carries no motion button, state or wheel axes. Use zero
-/// for missing fields and Other for scroll rather than guessing a delta.
-pub fn event(e: android.Event) -> input.Event {
+/// Drain the native queue as portable events, including mouse and rotary scrolling.
+/// The button field carries Android's held-button mask, state the modifier mask.
+pub fn drain(queue: u64, handle: |input.Event| -> bool from { handle }) -> bool needs { android.Ndk } {
+    android.drain_with_motion(queue) { e, motion => handle(with_motion(e, motion)) }
+}
+
+/// Convert one event from `android.drain`. Without motion details, scroll remains
+/// an Other action rather than guessing a delta. Use `drain` for the full stream.
+pub fn event(e: android.Event) -> input.Event { with_motion(e, android.Motion {}) }
+
+/// Convert one event from `android.drain_with_motion`.
+pub fn with_motion(e: android.Event, motion: android.Motion) -> input.Event {
     match e {
         .Key { code, action, modifiers } => .Key {
             code: code.to_u32(), phase: match action { 0 => .Down, 1 => .Up, _ => .Other }
             state: modifiers.to_u32(), action: action.to_u32()
         }
         .Pointer { id, action, x, y } => {
+            let button = motion.buttons.to_u32()
+            let state = motion.modifiers.to_u32()
+            if action & 255 == 8 && (motion.horizontal != 0.0 || motion.vertical != 0.0 || motion.scroll != 0.0) {
+                // Android's vertical wheel is positive up. Treat a rotary dial as vertical.
+                let vertical = if motion.vertical == 0.0 && motion.horizontal == 0.0 { motion.scroll } else { motion.vertical }
+                return .Scroll {
+                    x: x.to_f64(), y: y.to_f64(), dx: motion.horizontal.to_f64(), dy: -vertical.to_f64()
+                    button, state, action: action.to_u32()
+                }
+            }
             let phase: input.Phase = match action & 255 {
                 0 | 5 | 11 => .Down
                 1 | 6 | 12 => .Up
@@ -19,7 +37,7 @@ pub fn event(e: android.Event) -> input.Event {
                 10 => .Leave
                 _ => .Other
             }
-            .Pointer { id, phase, x: x.to_f64(), y: y.to_f64(), button: 0, state: 0, action: action.to_u32() }
+            .Pointer { id, phase, x: x.to_f64(), y: y.to_f64(), button, state, action: action.to_u32() }
         }
     }
 }
