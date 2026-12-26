@@ -42,7 +42,14 @@ fn decode(e: [u64; 24], protocols: u64, delete: u64) -> Option<Event> {
         2 | 3 => .Some(.Key { code: (e[10] >> 32).to_u32(), down: kind == 2, state: e[10].to_u32() })
         4 | 5 => .Some(.Button { x: e[8].to_i32(), y: (e[8] >> 32).to_i32(), button: (e[10] >> 32).to_u32(), down: kind == 4, state: e[10].to_u32() })
         6 => .Some(.Motion { x: e[8].to_i32(), y: (e[8] >> 32).to_i32(), state: e[10].to_u32() })
-        9 | 10 => .Some(.Focus { active: kind == 9 })
+        9 | 10 => {
+            // A keyboard grab or pointer notification is not a window focus change.
+            // NotifyWhileGrabbed, unlike NotifyGrab and NotifyUngrab, is a real transfer.
+            let mode = e[5].to_u32()
+            let detail = e[5] >> 32
+            if mode == 1 || mode == 2 || detail == 5 { return .None }
+            .Some(.Focus { active: kind == 9 })
+        }
         12 => .Some(.Redraw)
         17 => .Some(.Close)
         22 => .Some(.Resize { width: e[7].to_u32(), height: (e[7] >> 32).to_u32() })
