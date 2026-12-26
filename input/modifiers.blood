@@ -1,0 +1,10 @@
+namespace input
+
+/// Keyboard modifiers at the time of an event. Meta is Windows or Super.
+@derive(Copy, Eq, Show)
+pub struct Modifiers {
+    shift: bool = false
+    control: bool = false
+    alt: bool = false
+    meta: bool = false
+}

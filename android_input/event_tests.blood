@@ -23,7 +23,18 @@ test "wheel and rotary input preserve fractional steps, positions and modifiers"
     assert wheel is .Scroll { x, y, dx, dy, button, state, action }
         && x == 210.0 && y == 400.0 && dx == -0.25 && dy == -0.5
         && button == 2 && state == 65 && action == 8
+    assert modifiers(wheel) == input.Modifiers { shift: true }
     let rotary = with_motion(raw, android.Motion { scroll: -1.5 })
     assert rotary is .Scroll { dx, dy, .. } && dx == 0.0 && dy == 1.5
     assert event(raw) is .Pointer { action, phase, .. } && action == 8 && phase == .Other
+}
+
+test "side-specific Android modifiers work like combined flags without treating locks as shortcuts" {
+    let sides = event(.Key { code: 29, action: 0, modifiers: 0x4020 })
+    let combined = event(.Key { code: 29, action: 0, modifiers: 0x701002 })
+    let chord = input.Modifiers { control: true, alt: true }
+    assert modifiers(sides) == chord
+    assert modifiers(combined) == chord
+    let super_key = event(.Key { code: 29, action: 0, modifiers: 0x20000 })
+    assert modifiers(super_key) == input.Modifiers { meta: true }
 }
