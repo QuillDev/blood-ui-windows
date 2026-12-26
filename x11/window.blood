@@ -18,6 +18,8 @@ priv fn valid_size(w: u32, h: u32) -> bool {
 /// Open on the default X display. A missing display or unsupported depth is recoverable.
 pub fn Window.open(title: std.ffi.CStr, w: u32, h: u32) -> Window needs { Xlib } fails { Unavailable } {
     if !valid_size(w, h) { fail Unavailable {} }
+    // Vulkan can use this connection from driver threads. Initialize before any Xlib call.
+    let _ = Xlib.init_threads()
     let d = Xlib.open(0)
     if d == 0 { fail Unavailable {} }
     errdefer { let _ = Xlib.close(d) }
@@ -32,6 +34,9 @@ pub fn Window.open(title: std.ffi.CStr, w: u32, h: u32) -> Window needs { Xlib }
     let _ = Xlib.flush(d)
     Window { display: d, id, protocols, delete }
 }
+
+/// Borrow the display and window ID. Destroy any native surfaces before closing the window.
+pub fn Window.native(win: Window) -> (u64, u64) { (win.display, win.id) }
 
 pub fn Window.close(move win: Window) needs { Xlib } {
     let Window { display, id: _, protocols: _, delete: _ } = win
