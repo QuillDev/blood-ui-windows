@@ -1,0 +1,56 @@
+namespace metal_frame
+
+/// Own the layer binding separately from the images and glyphs. Use on the main thread.
+pub linear struct Renderer {
+    priv output: Option<metal.Presenter> = .None
+    priv surface: paint.Surface
+    priv resources: presenter.Resources
+}
+
+pub fn Renderer.new() -> Renderer {
+    Renderer { surface: paint.Surface.new(), resources: presenter.Resources.new() }
+}
+
+/// Retain a dedicated live CAMetalLayer. A failed replacement leaves the old binding alone.
+pub fn Renderer.attach(mut r: Renderer, layer: u64) -> bool needs { metal.Metal } {
+    let p = metal.Presenter.open(layer) ?? return false
+    let prior = std.mem.replace(mut r.output, .Some(move p))
+    if move prior is .Some(old) { metal.Presenter.close(move old) }
+    true
+}
+
+/// Finish outstanding uploads and release the layer without losing scene resources.
+pub fn Renderer.detach(mut r: Renderer) needs { metal.Metal } {
+    if r.output.take() is .Some(p) { metal.Presenter.close(move p) }
+    r.surface.reset()
+}
+
+pub fn Renderer.close(move r: Renderer) needs { metal.Metal } {
+    let Renderer { output, .. } = r
+    if move output is .Some(p) { metal.Presenter.close(move p) }
+}
+
+pub fn Renderer.upload(mut r: Renderer, slot: u64, move picture: paint.Bitmap) -> bool {
+    r.resources.upload(slot, move picture)
+}
+
+pub fn Renderer.forget(mut r: Renderer, slot: u64) -> bool { r.resources.forget(slot) }
+pub fn Renderer.atlas(mut r: Renderer, move mask: Vec<u8>) -> bool { r.resources.atlas(move mask) }
+
+/// Rasterize in software and submit a Metal blit to the layer, in physical pixels.
+/// None means no frame was submitted. The caller may retry the same frame.
+pub fn Renderer.present(mut r: Renderer, frame: vulkan.Frame, width: u32, height: u32) -> Option<presenter.Backend> needs { metal.Metal } {
+    if r.output.is_none() || !r.resources.draw(frame, mut r.surface, width, height) { return .None }
+    submit(mut r.output, r.surface.pixels(), width, height)
+}
+
+priv fn submit(mut output: Option<metal.Presenter>, pixels: [u32], w: u32, h: u32) -> Option<presenter.Backend> needs { metal.Metal } {
+    match move output {
+        .None => { output = .None; .None }
+        .Some(p) => {
+            let shown = p.present(pixels, w, h)
+            output = .Some(move p)
+            if shown { .Some(.Cpu) } else { .None }
+        }
+    }
+}

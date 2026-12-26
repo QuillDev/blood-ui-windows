@@ -1,0 +1,12 @@
+/// Present recorded frames to an Apple layer supplied by a framework.
+Package {
+    name: "metal_frame"
+    version: "0.1.0"
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "metal", allow_ffi: true }
+        Dep { name: "paint" }
+        Dep { name: "presenter", allow_ffi: true }
+        Dep { name: "vulkan", allow_ffi: true }
+    ]
+}

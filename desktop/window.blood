@@ -55,7 +55,7 @@ pub fn Window.close(move window: Window) needs { Host, std.Unsafe } {
     }
 }
 
-/// Reports the rasterizer. On macOS Metal presents CPU pixels.
+/// Reports the rasterizer. macOS draws CPU pixels even with Metal presentation.
 /// None means nothing was shown. Handle queued events before retrying.
 pub fn Window.present(mut win: Window, frame: vulkan.Frame) -> Option<presenter.Backend> needs { Host, std.Unsafe } {
     win.native.present(frame)
