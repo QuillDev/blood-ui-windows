@@ -1,0 +1,6 @@
+/// Device recovery decisions without a driver or clock.
+Package {
+    name: "recovery"
+    version: "0.1.0"
+    caps: []
+}

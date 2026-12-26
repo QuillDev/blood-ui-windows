@@ -149,6 +149,7 @@ pub shareable extern service Win {
     @target(os: "windows") fn update_area(w: u64, info: u64) -> i32 = "UpdateLayeredWindowIndirect";
     @target(os: "windows") fn wait_screen() -> i32 = "DwmFlush";
     @target(os: "windows") fn setting(@ptr name: [u16], @ptr mut out: [u16], n: u32) -> u32 = "GetEnvironmentVariableW";
+    @target(os: "windows") fn setting_bytes(name: std.ffi.CStr, @ptr mut out: [u8], n: u32) -> u32 = "GetEnvironmentVariableA";
     @target(os: "windows") fn command_line() -> u64 = "GetCommandLineW";
     @target(os: "windows") fn add_wide_atom(@ptr name: [u16]) -> u16 = "AddAtomW";
     @target(os: "windows") fn find_wide_atom(@ptr name: [u16]) -> u16 = "FindAtomW";

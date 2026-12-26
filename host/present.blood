@@ -1,19 +1,6 @@
 /// Turns what `ui` asks for into frames, pictures and files.
 namespace host
 
-/// Back off from 50 ms to two seconds. A device that opens but immediately fails to draw isn't healthy.
-@repr(C) @derive(Copy)
-struct Recovery { retry_at: u64 = 0, delay: u64 = 0, healthy: u32 = 0 }
-
-fn Recovery.lost(mut r: Recovery, time: u64) {
-    r.delay = if r.delay == 0 { 50_000_000 } else { std.num.min(r.delay * 2, 2_000_000_000) }
-    r.retry_at = time + r.delay
-    r.healthy = 0
-}
-fn Recovery.presented(mut r: Recovery) {
-    r.healthy += 1
-    if r.healthy == 4 { r = Recovery {} }
-}
 fn Host.lost_gpu(h: Host) needs { std.Unsafe, Win } {
     let time = now()
     h.edit { mut s => s.gpu = 0; s.recovery.lost(time) }
@@ -32,8 +19,8 @@ fn Host.plain_box(h: Host) -> u64 needs { std.Unsafe } {
 fn Host.take_gpu(h: Host, drawing: bool = false) -> Option<Gpu> needs { std.Unsafe, Win } {
     let s = h.read()
     if s.gpu != 0 { return .Some(std.hot.box_take<Gpu>(s.gpu)) }
-    if s.recovery.retry_at != 0 && (!drawing || now() < s.recovery.retry_at) { return .None }
-    if asked_for_plain() { h.edit { mut s => s.recovery.retry_at = std.u64.MAX }; return .None }
+    if !s.recovery.can_open(now(), drawing) { return .None }
+    if asked_for_plain() { h.edit { mut s => s.recovery.disable() }; return .None }
     // Layered windows only present through GDI. A Vulkan surface on the same window can clip newly visible pixels.
     let g = Gpu.open(if s.layered { 0 } else { s.window }) ?? { h.lost_gpu(); return .None }
     if s.plain != 0 {
@@ -46,12 +33,13 @@ fn Host.take_gpu(h: Host, drawing: bool = false) -> Option<Gpu> needs { std.Unsa
 }
 /// The C host's settings for drawing without the graphics card.
 fn asked_for_plain() -> bool needs { Win } {
-    for name in ["BLOOD_UI_PREFER_WARP", "BLOOD_UI_FORCE_WARP"] {
-        let v: Vec<u16> = Vec.filled(16, 0)
-        let n = Win.setting(wide(name), mut v, 16)
-        if n > 0 && n < 16 && v[0] != 0x30 { return true }
-    }
-    false
+    let prefer = [0u16; 16]
+    let n = Win.setting(wide("BLOOD_UI_PREFER_WARP"), mut prefer, 16)
+    if n > 0 && n < 16 && prefer[0] != 0x30 { return true }
+    // Unlike PREFER, FORCE requires a leading '1' in a short ANSI value.
+    let force = [0u8; 8]
+    let bytes = Win.setting_bytes(c"BLOOD_UI_FORCE_WARP", mut force, 8)
+    bytes > 0 && bytes < 8 && force[0] == 0x31
 }
 /// `lost` means Vulkan refused something. The next try starts over with a new renderer.
 fn Host.put_gpu(h: Host, move g: Gpu, lost: bool) needs { std.Unsafe, Win } {
@@ -109,7 +97,7 @@ fn Host.draw(h: Host, mut f: Frame, mut t: Text, shown: bool) -> bool needs { st
         let result = try h.draw_gpu(mut g, mut f, mut t, shown, w, tall)
         h.put_gpu(move g, result.is_err())
         if result is .Ok(drew) {
-            if drew && s.recovery.delay != 0 { h.edit { mut s => s.recovery.presented() } }
+            if drew && s.recovery.recovering() { h.edit { mut s => s.recovery.presented() } }
             return drew
         }
     }
