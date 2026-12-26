@@ -36,3 +36,8 @@ fn Gpu.bind_android(mut g: Gpu, window: u64) needs { std.Unsafe, Driver } fails 
     if !formats.contains(g.format.to_u64()) { fail .Vulkan }
     g.surface = surface
 }
+
+/// After a skipped present, distinguish a stale Android swapchain from a busy one.
+pub fn Device.android_out_of_date(d: Device) -> bool {
+    d.gpu.android && d.gpu.chain != 0 && d.gpu.stale
+}
