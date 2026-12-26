@@ -266,7 +266,13 @@ fn Panel.at(q: Panel, px: f32, py: f32, x: f32, y: f32, cut: f32) -> [f32; 4] {
         c = over(c, [0.0, 0.0, 0.0, shadow_at(cx, sy, q.hx, q.hy, top + (low - top) * std.f32.smoothstep(-s, s, sy), q.shadow[0], q.most <= 0.01) * q.shadow[3]])
     }
     c = times(c, cut)
-    if c[3] <= 0.0005 { none } else if q.shaded && own < 1.0 { dither(px, py, c) } else { c }
+    if c[3] <= 0.0005 { return none }
+    if q.shaded && own < 1.0 {
+        // Black shadows and gray fills have the same dither scale on all three channels.
+        if c[0] == c[1] && c[0] == c[2] { return noise(px, py, c, [slope(c[0] / c[3]); 3]) }
+        return dither(px, py, c)
+    }
+    c
 }
 /// A glass surface or pill, with its lit rim.
 fn Panel.glass(q: Panel, px: f32, py: f32, y: f32, cx: f32, cy: f32, d: f32, cover: f32, cut: f32) -> [f32; 4] {
