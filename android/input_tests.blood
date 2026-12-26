@@ -1,0 +1,14 @@
+namespace android
+
+test "adding or lifting a finger reports only that finger, moving or cancelling reports all" {
+    assert pointers(0x0105, 3) == (1u64, 2u64)
+    assert pointers(0x0206, 3) == (2u64, 3u64)
+    assert pointers(2, 3) == (0u64, 3u64)
+    assert pointers(3, 3) == (0u64, 3u64)
+    assert pointers(0x0306, 3) == (0u64, 0u64)
+}
+
+test "a translucent red pixel stays red in the native RGBA buffer" {
+    assert rgba(0x8080_0000) == 0x8000_0080
+    assert rgba(0xff18_498f) == 0xff8f_4918
+}
