@@ -3,21 +3,29 @@ namespace android
 /// Draw synchronously into a borrowed ANativeWindow*. Never retain the window
 /// beyond its destroy callback. Coordinates and dimensions are physical pixels.
 pub fn present(window: u64, mut surface: paint.Surface, background: u32, draw: |mut paint.Surface, u32, u32| -> () from { draw }) -> bool needs { std.Unsafe, Ndk } {
+    present_frame(window, mut surface) { mut p, w, h =>
+        if !p.begin(w, h, (w, h), 1.0, background) { return false }
+        draw(mut p, w, h)
+        true
+    }
+}
+
+/// For a recorded frame that starts its own surface. Render at the locked buffer's size.
+pub fn present_frame(window: u64, mut surface: paint.Surface, draw: |mut paint.Surface, u32, u32| -> bool from { draw }) -> bool needs { std.Unsafe, Ndk } {
     if window == 0 { return false }
     // NativeActivity can start in RGB565. Keep the native dimensions but request RGBA8888.
     if Ndk.format(window) != 1 && Ndk.geometry(window, 0, 0, 1) != 0 { return false }
     let out = Buffer {}
     if Ndk.lock(window, mut out, 0) != 0 { return false }
-    let shown = render(out, mut surface, background, draw)
+    let shown = render(out, mut surface, draw)
     Ndk.post(window) == 0 && shown
 }
 
-priv fn render(out: Buffer, mut surface: paint.Surface, background: u32, draw: |mut paint.Surface, u32, u32| -> () from { draw }) -> bool needs { std.Unsafe } {
+priv fn render(out: Buffer, mut surface: paint.Surface, draw: |mut paint.Surface, u32, u32| -> bool from { draw }) -> bool needs { std.Unsafe } {
     if out.data == 0 || out.format != 1 || out.width <= 0 || out.height <= 0 || out.stride < out.width { return false }
     let w = out.width.to_u32()
     let h = out.height.to_u32()
-    if !surface.begin(w, h, (w, h), 1.0, background) { return false }
-    draw(mut surface, w, h)
+    if !draw(mut surface, w, h) { return false }
     let pixels = surface.pixels()
     if pixels.len() != w.to_u64() * h.to_u64() { return false }
     let dst = std.ffi.MutPtr.from_raw<u32>(out.data)

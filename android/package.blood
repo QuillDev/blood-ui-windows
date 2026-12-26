@@ -5,7 +5,7 @@ Package {
     deps: [Dep { name: "paint" }]
     ffi: Ffi {
         symbols: [
-            "ANativeWindow_getFormat", "ANativeWindow_setBuffersGeometry", "ANativeWindow_lock", "ANativeWindow_unlockAndPost"
+            "ANativeWindow_getWidth", "ANativeWindow_getHeight", "ANativeWindow_getFormat", "ANativeWindow_setBuffersGeometry", "ANativeWindow_lock", "ANativeWindow_unlockAndPost"
             "ALooper_forThread", "AInputQueue_attachLooper", "AInputQueue_detachLooper", "AInputQueue_getEvent", "AInputQueue_preDispatchEvent", "AInputQueue_finishEvent"
             "AInputEvent_getType", "AKeyEvent_getKeyCode", "AKeyEvent_getAction", "AKeyEvent_getMetaState"
             "AMotionEvent_getAction", "AMotionEvent_getPointerCount", "AMotionEvent_getPointerId", "AMotionEvent_getX", "AMotionEvent_getY"

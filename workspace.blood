@@ -6,6 +6,7 @@ Workspace {
         "input",
         "x11_input",
         "android_input",
+        "android_vulkan",
         "win32",
         "x11_text",
     ]
