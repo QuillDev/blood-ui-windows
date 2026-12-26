@@ -21,13 +21,36 @@ fn words(line: str) -> Vec<str> {
 
 struct Options { picture: str, daemon: bool, frames: u64 }
 
+/// Read the signed decimal prefix like the original Windows host. Zero means no limit only when omitted.
+fn frame_limit(word: str, previous: u64) -> u64 {
+    let negative = word.starts_with("-")
+    let start: u64 = if negative || word.starts_with("+") { 1 } else { 0 }
+    let n: u64 = 0
+    let i = start
+    while i < word.len() {
+        let b = word.byte(i)
+        if b < 48 || b > 57 { break }
+        if negative { return 1 }
+        n = n * 10 + (b - 48).to_u64()
+        if n >= 100_000 { return 100_000 }
+        i += 1
+    }
+    if i == start { previous } else { std.num.max(n, 1) }
+}
+
 fn options(line: str) -> Options {
     let o = Options { picture: "", daemon: false, frames: 0 }
     let w = words(line)
-    for i in 1..w.len() {
-        if w[i] == "--headless-daemon" { o.daemon = true }
-        if i + 1 < w.len() && w[i] == "--headless-render" { o.picture = w[i + 1].clone() }
-        if i + 1 < w.len() && w[i] == "--frames" { o.frames = std.num.min(w[i + 1].parse_u64() ?? 0, 100_000) }
+    let i: u64 = 1
+    while i < w.len() {
+        let arg = w[i]
+        i += 1
+        if arg == "--headless-daemon" { o.daemon = true }
+        if i < w.len() && arg == "--headless-render" {
+            if !w[i].is_empty() { o.picture = w[i].clone() }
+            i += 1
+        }
+        if i < w.len() && arg == "--frames" { o.frames = frame_limit(w[i], o.frames) }
     }
     o
 }
@@ -69,17 +92,13 @@ fn Host.count_frame(h: Host, flags: u64) needs { std.Unsafe, Win } {
     }
 }
 
-/// Whether the command line asks for a scripted run. Looks without copying, since the app asks the time often.
-fn scripted() -> bool needs { std.Unsafe, Win } {
-    let want = std.bytes.of_str("--headless-render")
-    let w = want.view_of()
-    let p = std.ffi.Ptr.from_raw<u16>(Win.command_line())
-    let i: u64 = 0
-    let same: u64 = 0
-    while p.read_at(i) != 0 {
-        same = if p.read_at(i) == w[same].to_u16() { same + 1 } else if p.read_at(i) == 0x2d { 1 } else { 0 }
-        if same == w.len() { return true }
-        i += 1
-    }
-    false
+/// Windows counts references to this name in the process, one for each window still playing the script.
+/// The clock has no window argument and should return zero until the last script stops.
+fn script_name() -> std.ffi.CStr { c"BloodUi.ScriptedHeadless" }
+
+fn Host.stop_script(h: Host) needs { std.Unsafe, Win } {
+    let atom = h.read().script_atom
+    if atom == 0 { return }
+    h.edit { mut s => s.script_atom = 0 }
+    let _ = Win.delete_atom(atom)
 }

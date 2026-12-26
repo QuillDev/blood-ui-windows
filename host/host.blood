@@ -11,7 +11,7 @@ pub fn blood_ui_capabilities() -> u64 {
 pub fn blood_ui_now_ns() -> u64 {
     provide { std.Unsafe } { provide { Win, Words, Reader } {
         // A scripted run keeps its own time, so it comes out the same every time.
-        if scripted() { 0 } else { now() }
+        if Win.find_atom(script_name()) != 0 { 0 } else { now() }
     } }
 }
 @target(os: "windows")
@@ -49,10 +49,10 @@ pub fn blood_ui_adopt(host: u64) -> u64 {
         let arrow = Win.load_cursor(0, 32_512)
         let reader = new_tree(host, "")
         tree_close(s.reader)
+        h.stop_script()
         h.edit { mut s =>
             s.reader = reader
             s.hotkeys = [0; 16]
-            s.custom = true
             s.cursor = arrow
             s.half = 0
             s.mods = 0
@@ -200,9 +200,8 @@ pub fn blood_ui_post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u
     provide { std.Unsafe } { provide { Win, Words, Reader } {
         let .Some(h) = enter(host) else { return 0 }
         defer h.leave()
-        let s = h.read()
         let e = event(kind.to_u32(), mods.to_u32(), a.to_i32(), b.to_i32(), now())
-        if !s.custom { h.edit { mut s => s.custom = true } }
+        h.stop_script()
         let ok = h.push_event(e)
         if ok { h.wake(false) }
         if ok { 1 } else { 0 }
