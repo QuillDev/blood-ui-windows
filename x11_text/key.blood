@@ -39,3 +39,24 @@ fn named(sym: u32) -> Option<input.Key> {
         _ => .None
     }
 }
+
+/// Lowercase ASCII letter or digit for shortcut matching. Pass `win.native().0`
+/// while the window is live. Check phase and modifiers separately.
+pub fn shortcut(display: u64, e: input.Event) -> Option<u32> needs { Xkb } {
+    let .Key { code, state, .. } = e else { return .None }
+    shortcut_in_group(state) { level =>
+        if lookup(display, code, level) is .Some((sym, _)) { sym } else { 0 }
+    }
+}
+
+fn shortcut_in_group(state: u32, symbol: |u32| -> u32 from { symbol }) -> Option<u32> {
+    // Keep the active XKB group (bits 13 and 14), not Shift, Caps Lock or AltGr.
+    let group = state & 0x6000
+    let base = symbol(group)
+    if base >= 'A' && base <= 'Z' { return .Some(base - 'A' + 'a') }
+    if (base >= 'a' && base <= 'z') || (base >= '0' && base <= '9') { return .Some(base) }
+    // AZERTY layouts put digits on the shifted level.
+    let shifted = symbol(group | 1)
+    if shifted >= '0' && shifted <= '9' { return .Some(shifted) }
+    .None
+}

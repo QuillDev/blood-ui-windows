@@ -6,3 +6,9 @@ test "F1 and F12 keep their numbers but the adjacent keys stay unnamed" {
     assert key(.Key { code: 0x7b, phase: .Up, action: 0x101, state: 0xc0000001 }) == .Some(.Function(12))
     assert key(.Key { code: 0x7c, phase: .Down, action: 0x100, state: 1 }) == .None
 }
+
+test "Windows copy and number shortcuts use lowercase letters and digits, never typed text" {
+    assert shortcut(.Key { code: 'C', phase: .Down, action: 0x100, state: 1 }) == .Some('c')
+    assert shortcut(.Key { code: '1', phase: .Down, action: 0x100, state: 1 }) == .Some('1')
+    assert shortcut(.Text { scalar: 'C' }) == .None
+}
