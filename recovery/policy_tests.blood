@@ -1,0 +1,31 @@
+namespace recovery
+
+test "uploads may open the first device but cannot replace a software frame" {
+    let p = Policy.new()
+    assert p.can_open(0, false)
+    p.lost(12_000_000)
+    assert !p.can_open(61_999_999)
+    assert p.can_open(62_000_000)
+    assert !p.can_open(80_000_000, false)
+    p.disable()
+    assert !p.can_open(8_000_000_000)
+}
+
+test "a flapping device backs off to two seconds until four successful frames" {
+    let p = Policy.new()
+    let time = 0u64
+    for ms in [50u64, 100, 200, 400, 800, 1600, 2000, 2000] {
+        p.lost(time)
+        time += ms * 1_000_000
+        assert !p.can_open(time - 1)
+        assert p.can_open(time)
+    }
+    for _ in 0..3u64 { p.presented() }
+    p.lost(time)
+    assert !p.can_open(time + 50_000_000)
+    time += 2_000_000_000
+    assert p.can_open(time)
+    for _ in 0..4u64 { p.presented() }
+    p.lost(time)
+    assert p.can_open(time + 50_000_000)
+}

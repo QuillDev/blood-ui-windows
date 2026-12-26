@@ -68,7 +68,7 @@ struct Shell {
     text: u64
     /// Keeps uploaded pixels even while the graphics card draws.
     plain: u64
-    recovery: Recovery
+    recovery: recovery.Policy
     solid: Solid
     /// Windows mixes this window with what is behind it, pixel by pixel.
     layered: bool

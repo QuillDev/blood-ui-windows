@@ -1,0 +1,37 @@
+namespace recovery
+
+/// One per renderer. Pass monotonic nanoseconds from the host's clock.
+@repr(C) @derive(Copy)
+pub struct Policy {
+    priv lost_at: u64 = 0
+    priv delay: u64 = 0
+    priv healthy: u32 = 0
+    priv disabled: bool = false
+}
+
+pub fn Policy.new() -> Policy { Policy {} }
+
+/// The first upload may open a device. After loss only a draw can replace
+/// the software frame, even if an upload arrives past the retry deadline.
+pub fn Policy.can_open(p: Policy, now: u64, drawing: bool = true) -> bool {
+    !p.disabled && (p.delay == 0 || (drawing && now >= p.lost_at && now - p.lost_at >= p.delay))
+}
+
+/// Stay on software until the host creates a new policy.
+pub fn Policy.disable(mut p: Policy) { p.disabled = true }
+
+/// Opening, restoring resources or drawing failed. Back off from 50 ms to two seconds.
+pub fn Policy.lost(mut p: Policy, now: u64) {
+    p.lost_at = now
+    p.delay = if p.delay == 0 { 50_000_000 } else { std.num.min(p.delay * 2, 2_000_000_000) }
+    p.healthy = 0
+}
+
+pub fn Policy.recovering(p: Policy) -> bool { p.delay != 0 }
+
+/// Count successful device frames only. Opening alone doesn't prove the device works.
+pub fn Policy.presented(mut p: Policy) {
+    if !p.recovering() { return }
+    p.healthy += 1
+    if p.healthy == 4 { p.delay = 0 }
+}
