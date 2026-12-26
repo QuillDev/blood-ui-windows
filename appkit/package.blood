@@ -1,10 +1,10 @@
-/// One main-thread macOS window with a dedicated Metal drawable.
+/// One main-thread macOS window with Metal presentation or a Core Graphics fallback.
 Package {
     name: "appkit"
     version: "0.1.0"
     deps: [Dep { name: "input" }, Dep { name: "metal", allow_ffi: true }]
     ffi: Ffi {
-        macos: Link { libs: ["objc"], frameworks: ["AppKit", "Foundation", "QuartzCore", "Metal"] }
+        macos: Link { libs: ["objc"], frameworks: ["AppKit", "Foundation", "QuartzCore", "Metal", "CoreFoundation", "CoreGraphics"] }
         symbols: [
             "pthread_main_np", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "objc_release"
             "alloc", "new", "NSApplication", "sharedApplication", "NSApp"
@@ -17,12 +17,15 @@ Package {
             "isMiniaturized", "backingScaleFactor", "close", "NSNotificationCenter"
             "defaultCenter", "NSMutableArray", "NSWindowWillCloseNotification", "sel_registerName"
             "addObserver:selector:name:object:", "removeObserver:", "count", "NSView"
-            "initWithFrame:", "CAMetalLayer", "setLayer:", "setWantsLayer:"
+            "initWithFrame:", "CAMetalLayer", "setLayer:", "setWantsLayer:", "setLayerContentsRedrawPolicy:"
             "setContentsScale:", "bounds", "convertRectToBacking:", "convertPoint:fromView:"
             "convertPointToBacking:", "type", "window", "modifierFlags"
             "locationInWindow", "buttonNumber", "deltaX", "deltaY"
             "keyCode", "characters", "NSString", "stringWithCharacters:length:"
             "length", "characterAtIndex:"
+            "CALayer", "CATransaction", "begin", "setDisableActions:", "setContents:", "commit"
+            "kCGColorSpaceSRGB", "CGColorSpaceCreateWithName", "CFDataCreate", "CGDataProviderCreateWithCFData"
+            "CGImageCreate", "CFRelease"
         ]
     }
 }

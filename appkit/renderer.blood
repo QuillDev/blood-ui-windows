@@ -1,0 +1,61 @@
+namespace appkit
+
+priv linear enum Renderer {
+    Metal(metal.Presenter)
+    Bitmap(Object)
+}
+
+/// Choose before attaching the layer. CAMetalLayer owns its drawable contents;
+/// CPU frames need an ordinary CALayer instead. Both return an owned layer.
+priv fn open_renderer() -> (Object, Renderer) needs { AppKit, metal.Metal, std.Unsafe } fails { Unavailable } {
+    if AppKit.make(AppKit.metal_layer()) is .Some(layer) {
+        let presenter: Option<metal.Presenter> = try metal.Presenter.open(layer.raw)
+        if move presenter is .Some(p) { return (layer, .Metal(move p)) }
+        AppKit.release(layer)
+    }
+    let layer = AppKit.make(AppKit.bitmap_layer()) ?? fail Unavailable {}
+    errdefer AppKit.release(layer)
+    let space = AppKit.color_space(AppKit.srgb().read()) ?? fail Unavailable {}
+    (layer, .Bitmap(space))
+}
+
+priv fn close_renderer(move renderer: Renderer) needs { AppKit, metal.Metal } {
+    match move renderer {
+        .Metal(p) => metal.Presenter.close(move p)
+        .Bitmap(space) => AppKit.drop_cf(space)
+    }
+}
+
+priv fn present_frame(mut renderer: Renderer, layer: Object, pixels: [u32], w: u32, h: u32) -> bool needs { AppKit, metal.Metal } {
+    match move renderer {
+        .Metal(p) => {
+            let shown = p.present(pixels, w, h)
+            renderer = .Metal(move p)
+            shown
+        }
+        .Bitmap(space) => {
+            renderer = .Bitmap(space)
+            bitmap(layer, space, pixels, w.to_u64(), h.to_u64())
+        }
+    }
+}
+
+/// Little-endian premultiplied 0xAARRGGBB. CFDataCreate copies the complete
+/// frame before returning. The layer retains the CGImage and its backing data.
+priv fn bitmap(layer: Object, space: Object, pixels: [u32], w: u64, h: u64) -> bool needs { AppKit } {
+    if pixels.len() != w * h { return false }
+    let pool = AppKit.pool()
+    defer AppKit.drain(pool)
+    let data = AppKit.data(0, pixels, (pixels.len() * 4).to_i64()) ?? return false
+    defer AppKit.drop_cf(data)
+    let provider = AppKit.provider(data) ?? return false
+    defer AppKit.drop_cf(provider)
+    let image = AppKit.image(w, h, 8, 32, w * 4, space, 0x2002, provider, 0, 0, 0) ?? return false
+    defer AppKit.drop_cf(image)
+    let transaction = AppKit.transaction()
+    AppKit.begin(transaction)
+    AppKit.disable_actions(transaction, 1)
+    AppKit.contents(layer, image)
+    AppKit.commit(transaction)
+    true
+}
