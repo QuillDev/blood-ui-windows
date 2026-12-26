@@ -1,6 +1,7 @@
 namespace x11
 
 pub extern service Xlib {
+    @target(os: "linux") fn init_threads() -> i32 = "XInitThreads";
     @target(os: "linux") fn open(name: u64) -> u64 = "XOpenDisplay";
     @target(os: "linux") fn screen(d: u64) -> i32 = "XDefaultScreen";
     @target(os: "linux") fn root(d: u64) -> u64 = "XDefaultRootWindow";
