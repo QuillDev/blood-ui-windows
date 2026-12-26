@@ -1,0 +1,16 @@
+/// The final Apple app links Metal, QuartzCore and libobjc, including when using a static archive.
+Package {
+    name: "metal"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "objc_retain", "objc_release"
+            "MTLCreateSystemDefaultDevice", "device", "setDevice:", "setPixelFormat:", "setFramebufferOnly:"
+            "setPresentsWithTransaction:", "setDrawableSize:", "nextDrawable", "texture", "width", "height", "pixelFormat", "isFramebufferOnly"
+            "newCommandQueue", "maxBufferLength", "newBufferWithLength:options:", "contents", "memcpy"
+            "commandBuffer", "blitCommandEncoder", "endEncoding", "presentDrawable:", "commit", "waitUntilCompleted", "status"
+            "copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"
+        ]
+    }
+}

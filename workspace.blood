@@ -10,6 +10,7 @@ Workspace {
         "android_vulkan",
         "win32",
         "x11_text",
+        "metal",
     ]
     toolchain: "0.0.23"
 }
