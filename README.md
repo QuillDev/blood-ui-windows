@@ -41,7 +41,7 @@ Windows, panels, full screen, mouse, keyboard, input methods, clipboard, hotkeys
 
 Drawn on the processor, the answers are the same and no pixel is more than 2 shades out of 255 away. Set `BLOOD_UI_FORCE_WARP=1` to ask for it, as with the C host.
 
-Overlays, and windows that ignore the mouse, let the desktop show through where nothing is drawn.
+Panels, overlays, and windows that ignore the mouse let the desktop show through where nothing is drawn.
 
 ## What doesn't, yet
 
