@@ -606,14 +606,23 @@ pub fn Surface.stroke(mut p: Surface, s: Stroke, clip: Clip) {
     }
 }
 
+/// Like a GPU triangle pair, a picture owns its top and left edges only.
+/// Unlike an inclusive clip, two neighbours must not both paint the same centre.
+fn image_span(start: f32, size: f32, scale: f32, limit: u64) -> (u64, u64) {
+    let lo = std.f32.ceil(start * scale - 0.5)
+    let hi = std.f32.ceil((start + size) * scale - 0.5)
+    (std.f32.clamp(lo, 0.0, limit.to_f32()).to_u64(), std.f32.clamp(hi, 0.0, limit.to_f32()).to_u64())
+}
+
 pub fn Surface.image(mut p: Surface, m: Image, b: Bitmap, clip: Clip) {
     let v = p.view
     if b.w == 0 || b.h == 0 || b.w > 16_384 || b.h > 16_384 || b.px.len() < b.w * b.h * 4 { return }
     let r = four(m.rect)
+    if !(r[2] > 0.0 && r[3] > 0.0) { return }
     let uv = four(m.uv)
     let tint = half4(m.tint)
     let cut = cut_by(clip.rect, clip.radii)
-    let (x, y) = cut.narrow(v, pixels_in(r[0], r[0] + r[2], v.kx, p.w), pixels_in(r[1], r[1] + r[3], v.ky, p.h), p)
+    let (x, y) = cut.narrow(v, image_span(r[0], r[2], v.kx, p.w), image_span(r[1], r[3], v.ky, p.h), p)
     let wide = b.w.to_f32()
     let tall = b.h.to_f32()
     for j in y.0..y.1 {
