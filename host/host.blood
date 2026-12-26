@@ -17,7 +17,7 @@ pub fn blood_ui_now_ns() -> u64 {
 @target(os: "windows")
 @export("blood_ui_open")
 pub fn blood_ui_open(w: u64, h: u64, title: [u8], kind: u64) -> u64 {
-    provide { std.Unsafe } { provide { Win, Words, Reader } {
+    provide { std.Unsafe } { provide { Win, Words, Reader, std.sys.SystemStdio } {
         open(w, h, text_from(title), kind)
     } }
 }

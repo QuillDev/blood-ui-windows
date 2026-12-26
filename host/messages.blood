@@ -125,7 +125,8 @@ fn Host.handle(h: Host, window: u64, m: u32, a: u64, b: u64) -> Option<u64> need
             let _ = h.repaint()
             let _ = Win.validate(window, 0)
         }
-        0x05 => if a != 1 && b & 0xffff_ffff != 0 && h.measure() { h.resized() }
+        // WM_SIZE can arrive before CreateWindowExW returns a window to measure.
+        0x05 => if a != 1 && h.client_size((b & 0xffff).to_i32(), ((b >> 16) & 0xffff).to_i32()) { h.resized() }
         0x07 => if !s.focused {
             h.edit { mut s => s.focused = true }
             let _ = h.push(FOCUS)

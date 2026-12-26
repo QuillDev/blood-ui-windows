@@ -19,7 +19,7 @@ Package {
             "LoadCursorW", "SetCursor", "GetCursorPos", "RegisterHotKey", "UnregisterHotKey", "MonitorFrom*", "GetMonitorInfoW", "GetDpiForMonitor", "DwmSetWindowAttribute", "DwmExtendFrameIntoClientArea", "DwmFlush", "GetEnvironmentVariableW"
             "OpenClipboard", "CloseClipboard", "EmptyClipboard", "SetClipboardData", "GetClipboardData", "Global*", "Imm*"
             "GetModuleHandleW", "GetCurrentThreadId", "CreateEventW", "SetEvent", "ResetEvent", "WaitForSingleObject", "CloseHandle"
-            "AcquireSRWLockExclusive", "ReleaseSRWLockExclusive", "QueryPerformance*", "GetCommandLineW", "SysAllocString", "SysFreeString", "SafeArray*", "DwmGetWindowAttribute", "ClientToScreen", "ScreenToClient", "CreateFileW", "WriteFile", "SetLastError", "CoInitializeEx", "CoUninitialize"
+            "AcquireSRWLockExclusive", "ReleaseSRWLockExclusive", "QueryPerformance*", "GetCommandLineW", "SysAllocString", "SysFreeString", "SafeArray*", "DwmGetWindowAttribute", "ClientToScreen", "ScreenToClient", "CreateFileW", "WriteFile", "GetLastError", "SetLastError", "CoInitializeEx", "CoUninitialize"
         ]
         windows: Link { libs: ["shell32", "user32", "kernel32", "gdi32", "dwmapi", "shcore", "imm32", "ole32", "oleaut32"] }
     }
