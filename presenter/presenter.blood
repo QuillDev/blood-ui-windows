@@ -1,0 +1,63 @@
+namespace presenter
+
+@derive(Copy, Eq, Show)
+pub enum Backend { Vulkan, Cpu }
+
+/// One per native desktop window. Use on its owning thread; close before the window.
+pub linear struct Presenter {
+    priv device: Option<vulkan.Device> = .None
+    priv software: paint.Surface
+    priv retry: recovery.Policy
+    priv resources: Resources
+}
+
+pub fn Presenter.new() -> Presenter {
+    Presenter { software: paint.Surface.new(), retry: recovery.Policy.new(), resources: Resources.new() }
+}
+
+pub fn Presenter.close(move p: Presenter) needs { vulkan.Driver, std.Unsafe } {
+    let Presenter { device, .. } = p
+    if move device is .Some(gpu) { vulkan.Device.close(move gpu) }
+}
+
+/// Zero-based slot. Supply tight RGBA pixels. Changes take effect on the next frame.
+pub fn Presenter.upload(mut p: Presenter, slot: u64, move picture: paint.Bitmap) -> bool {
+    p.resources.upload(slot, move picture)
+}
+
+pub fn Presenter.forget(mut p: Presenter, slot: u64) -> bool { p.resources.forget(slot) }
+
+/// Replace the 2048 by 2048 single-channel glyph mask.
+pub fn Presenter.atlas(mut p: Presenter, move mask: Vec<u8>) -> bool { p.resources.atlas(move mask) }
+
+/// Borrow the CPU result until the next frame. Empty after a successful Vulkan draw.
+pub fn Presenter.pixels(p: Presenter) -> [u32] { p.software.pixels() }
+
+/// Keep the same target for the lifetime of the presenter. Time is monotonic nanoseconds.
+/// On Cpu blit pixels() to that window. None means retry after processing events.
+pub fn Presenter.present(mut p: Presenter, target: vulkan.Target, frame: vulkan.Frame, width: u32, height: u32, now_ns: u64) -> Option<Backend> needs { vulkan.Driver, std.Unsafe } {
+    if target is .Offscreen || target is .Android { .. } { return .None }
+    if width == 0 || height == 0 || width > 16_384 || height > 16_384 { return .None }
+    if p.device.is_some() || p.retry.can_open(now_ns) {
+        if render(mut p.device, mut p.resources, target, frame, width, height) is .Some(ok) {
+            if !ok { return .None }
+            p.retry.presented()
+            p.software.reset()
+            return .Some(.Vulkan)
+        }
+        p.retry.lost(now_ns)
+    }
+    if p.resources.draw(frame, mut p.software, width, height) { .Some(.Cpu) } else { .None }
+}
+
+/// A skipped frame retains both the device and any unsubmitted atlas update.
+fn render(mut device: Option<vulkan.Device>, mut resources: Resources, target: vulkan.Target, frame: vulkan.Frame, w: u32, h: u32) -> Option<bool> needs { vulkan.Driver, std.Unsafe } {
+    let opening = device.is_none()
+    let gpu = if move device is .Some(current) { move current } else {
+        vulkan.Device.open(target) ?? { device = .None; return .None }
+    }
+    let shown: Option<bool> = try resources.present(mut gpu, opening, frame, w, h)
+    if shown.is_some() { device = .Some(move gpu) }
+    else { vulkan.Device.close(move gpu); device = .None }
+    shown
+}
