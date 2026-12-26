@@ -2,11 +2,11 @@
 
 Native drawing and input in [Blood](https://github.com/anomalyco/blood). Use the portable packages without a UI toolkit, or use `host` with Blood’s `ui` on Windows.
 
-## One desktop app on Windows and Linux
+## One desktop app on Windows, Linux and macOS
 
-Use Blood 0.0.23 on a 64-bit target. Build with the Windows SDK or the Linux X11 and xkbcommon development libraries. The Vulkan loader is optional. The same drawing commands run on the CPU when the driver is missing or lost. A later frame retries Vulkan. No UI kit or Vulkan SDK is needed.
+Use Blood 0.0.23 on a 64-bit target. Build with the Windows SDK, the Linux X11 and xkbcommon development libraries or the macOS SDK. On Windows and Linux the Vulkan loader is optional. The CPU draws the same commands if the driver is missing or lost. A later frame retries Vulkan. On macOS the CPU draws the frame and Metal presents it. No UI kit or Vulkan SDK is needed.
 
-For a separate workspace, include `desktop`, `paint`, `input`, `recovery`, `presenter`, `vulkan`, `win32`, `win32_vulkan`, `x11`, `x11_input`, `x11_text` and `x11_vulkan`. Only the target's libraries are linked. Give the app `ffi: Ffi {}` and these dependencies:
+For a separate workspace, include `desktop`, `paint`, `input`, `recovery`, `presenter`, `vulkan`, `win32`, `win32_vulkan`, `x11`, `x11_input`, `x11_text`, `x11_vulkan`, `appkit` and `metal`. Only the target's libraries are linked. Give the app `ffi: Ffi {}` and these dependencies:
 
 ```
 deps: [
@@ -51,9 +51,9 @@ pub fn main() -> u8 {
 }
 ```
 
-Open, use and close a window on the same thread. `frame()` uses client pixels, as do pointer events. For a logical viewport use `vulkan.Frame.new(width_in_points, height_in_points, win.scale())` instead. The scale comes from the window DPI on Windows or the Xft.dpi desktop hint on X11. `present` returns the backend used, or `None` if nothing was shown. Process pending events before retrying.
+Open, use and close the window on the main thread. On macOS open one window before starting any other AppKit event loop. `frame()` uses client pixels, as do pointer events. For a logical viewport use `vulkan.Frame.new(width_in_points, height_in_points, win.scale())` instead. The scale comes from the window DPI on Windows, the Xft.dpi desktop hint on X11 or the backing scale on macOS. `present` returns the rasterizer used, or `None` if nothing was shown. Process pending events before retrying.
 
-`next(true)` waits, `next(false)` polls. Use `Key` for shortcuts and `Text` for Unicode scalars. X11 uses XKB with UTF-8 Compose data and requests key repeat without synthetic releases. Neither desktop wrapper implements a full input method editor. `upload` and `forget` manage zero-based image slots with tightly packed RGBA bytes. `atlas` replaces a 2048×2048 grayscale glyph mask. The caller shapes the text. The renderer keeps the images and mask across driver changes.
+`next(true)` waits, `next(false)` polls. Use `Text` for Unicode scalars. `next_with_modifiers` reads the same queue as `(event, modifiers)` pairs. On key down use `win.key(e)` for named keys and `win.shortcut(e)` for lowercase ASCII letters and digits. On macOS Command is `meta`, Option is `alt`, and shortcuts use physical ANSI positions. X11 uses XKB with UTF-8 Compose data and requests key repeat without synthetic releases. The desktop wrappers do not implement a full input method editor. `upload` and `forget` manage zero-based image slots with tightly packed RGBA bytes. `atlas` replaces a 2048×2048 grayscale glyph mask. The caller shapes the text. The renderer keeps the images and mask across driver changes.
 
 ## Use Blood's ui on Windows
 
@@ -153,13 +153,13 @@ blood build touch --target android-arm64 --emit cdylib -o libtouch.so
 
 Package the result at `lib/arm64-v8a/libtouch.so` in an APK with `touch/AndroidManifest.xml`, then align and sign it with Android build tools.
 
-Use `touch/package.blood` as the app dependency and link example. Include `android`, `android_vulkan`, `paint`, `presenter`, `recovery` and `vulkan`. `android.start` installs the callbacks. Keep one `android_vulkan.Renderer` per activity, call `present` on the current window, `detach` before the window goes away and `close` when the activity is destroyed. Images and the glyph mask survive window replacement. After Android locks a window for CPU drawing, Vulkan recovery waits for a new window.
+Use `touch/package.blood` as the app dependency and link example. Include `android`, `android_vulkan`, `paint`, `presenter`, `recovery` and `vulkan`. `android.start` installs the callbacks. Keep one `android_vulkan.Renderer` per activity, call `present` on the current window (or `present_frame` for an already recorded frame), `detach` before the window goes away and `close` when the activity is destroyed. `android.scale(activity)` gives pixels per dp. Images and the glyph mask survive window replacement. After Android locks a window for CPU drawing, Vulkan recovery waits for a new window.
 
 `android.present` and `android.drain` are the CPU and raw input paths. For portable events add `input` and `android_input`, use `android_input.drain` and return false for keys the system should handle. The example doesn't provide mobile text composition or accessibility.
 
 ## Present on Apple platforms
 
-`metal.Presenter` takes a live, dedicated `CAMetalLayer` and submits the CPU renderer's pixels with a Metal blit. Run on the main thread and link Metal, QuartzCore and libobjc. This is not GPU shape rendering. Only cross-linked builds have been checked, not a live Apple display.
+For a standalone macOS window `desktop` uses `appkit.Window` for input and presentation. If you own the layer, `metal.Presenter` takes a live, dedicated `CAMetalLayer` and submits the CPU renderer's pixels with a Metal blit. Run on the main thread and link Metal, QuartzCore and libobjc. This is not GPU shape rendering. Only cross-linked builds have been checked, not a live Apple display.
 
 ## What works in the Windows ui adapter
 

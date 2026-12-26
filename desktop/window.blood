@@ -1,23 +1,25 @@
 namespace desktop
 
 /// Only the native libraries for the build target are linked.
-pub bundle Host = { win32.Win, x11.Xlib, x11_text.Xkb, vulkan.Driver }
+pub bundle Host = { win32.Win, x11.Xlib, x11_text.Xkb, vulkan.Driver, appkit.AppKit, metal.Metal }
 
 @derive(Copy)
 pub struct Unavailable {}
 
 linear enum Native {
     Windows(win32_vulkan.Window)
+    Mac { window: appkit.Window, resources: presenter.Resources, surface: paint.Surface }
     X11 { window: x11_vulkan.Window, keyboard: x11_text.Keyboard }
 }
 
 pub linear struct Window {
     priv native: Native
-    priv pending: std.VecDeque<input.Event> = std.VecDeque.new<input.Event>()
+    priv pending: std.VecDeque<(input.Event, input.Modifiers)> = std.VecDeque.new<(input.Event, input.Modifiers)>()
 }
 
-/// Use on the opening thread. Initial client dimensions are in pixels.
-pub fn Window.open(title: str, w: u32, h: u32) -> Window needs { Host } fails { Unavailable } {
+/// Open on the main thread. Initial dimensions are in client pixels.
+/// AppKit owns one window and the event pump.
+pub fn Window.open(title: str, w: u32, h: u32) -> Window needs { Host, std.Unsafe } fails { Unavailable } {
     if std.os.target() is .Windows {
         let win = win32_vulkan.Window.open(title, w, h) ?? fail Unavailable {}
         return Window { native: .Windows(move win) }
@@ -29,6 +31,9 @@ pub fn Window.open(title: str, w: u32, h: u32) -> Window needs { Host } fails { 
             let keyboard = x11_text.Keyboard.open(c"C.UTF-8")
             return Window { native: .X11 { window: move win, keyboard: move keyboard } }
         }
+    } else if std.os.target() is .MacOs {
+        let win = appkit.Window.open(title, w, h) ?? fail Unavailable {}
+        return Window { native: .Mac { window: move win, resources: presenter.Resources.new(), surface: paint.Surface.new() } }
     } else { fail Unavailable {} }
 }
 
@@ -37,6 +42,9 @@ pub fn Window.close(move window: Window) needs { Host, std.Unsafe } {
     match move native {
         .Windows(win) => {
             if std.os.target() is .Windows { win32_vulkan.Window.close(move win) } else { assert false }
+        }
+        .Mac { window: mac, .. } => {
+            if std.os.target() is .MacOs { appkit.Window.close(move mac) } else { assert false }
         }
         .X11 { window: x, keyboard } => {
             if std.os.target() is .Linux {
@@ -47,6 +55,7 @@ pub fn Window.close(move window: Window) needs { Host, std.Unsafe } {
     }
 }
 
+/// Reports the rasterizer. On macOS Metal presents CPU pixels.
 /// None means nothing was shown. Handle queued events before retrying.
 pub fn Window.present(mut win: Window, frame: vulkan.Frame) -> Option<presenter.Backend> needs { Host, std.Unsafe } {
     win.native.present(frame)
@@ -60,6 +69,16 @@ fn Native.present(mut n: Native, frame: vulkan.Frame) -> Option<presenter.Backen
             n = .Windows(move w)
             result
         }
+        .Mac { window, resources, surface } => {
+            let shown = false
+            if std.os.target() is .MacOs {
+                if window.size() is .Some((w, h)) && resources.draw(frame, mut surface, w, h) {
+                    shown = window.present(surface.pixels(), w, h)
+                }
+            }
+            n = .Mac { window: move window, resources: move resources, surface: move surface }
+            if shown { .Some(.Cpu) } else { .None }
+        }
         .X11 { window, keyboard } => {
             let result = if std.os.target() is .Linux { window.present(frame, now) } else { .None }
             n = .X11 { window: move window, keyboard: move keyboard }
@@ -68,10 +87,11 @@ fn Native.present(mut n: Native, frame: vulkan.Frame) -> Option<presenter.Backen
     }
 }
 
-/// Physical client size. A minimized Windows window has no drawable area.
+/// Physical client size, or None when there is no drawable area.
 pub fn Window.size(win: Window) -> Option<(u32, u32)> {
     match win.native {
         .Windows(w) => w.size()
+        .Mac { window, .. } => window.size()
         .X11 { window, .. } => window.size()
     }
 }
@@ -82,8 +102,9 @@ pub fn Window.frame(win: Window) -> Option<vulkan.Frame> {
     .Some(vulkan.Frame.new(w, h, 1.0))
 }
 
-/// Pixels per point, using the desktop Xft.dpi hint on X11.
+/// Pixels per point. X11 uses the desktop Xft.dpi hint.
 pub fn Window.scale(win: Window) -> f32 needs { Host } {
+    if win.native is .Mac { window, .. } { return window.scale() }
     if std.os.target() is .Windows && win.native is .Windows(w) { return w.scale() }
     if std.os.target() is .Linux && win.native is .X11 { window, .. } { return window.scale() }
     1.0
@@ -91,28 +112,49 @@ pub fn Window.scale(win: Window) -> f32 needs { Host } {
 
 /// Resolve a named key while handling a Key event from this window.
 pub fn Window.key(win: Window, e: input.Event) -> Option<input.Key> needs { Host } {
+    if std.os.target() is .MacOs { return appkit.key(e) }
     if std.os.target() is .Windows { return win32.key(e) }
     if std.os.target() is .Linux && win.native is .X11 { window, .. } { return x11_text.key(window.native().0, e) }
     .None
 }
 
+/// Lowercase ASCII letter or digit. Use Text for typing and key() for navigation.
+pub fn Window.shortcut(win: Window, e: input.Event) -> Option<u32> needs { Host } {
+    if std.os.target() is .MacOs { return appkit.shortcut(e) }
+    if std.os.target() is .Windows { return win32.shortcut(e) }
+    if std.os.target() is .Linux && win.native is .X11 { window, .. } { return x11_text.shortcut(window.native().0, e) }
+    .None
+}
+
 /// A key arrives before its decoded text. Poll with false, or block with true.
 pub fn Window.next(mut win: Window, wait: bool) -> Option<input.Event> needs { Host } {
+    win.next_with_modifiers(wait).map { move item => item.0 }
+}
+
+/// Read the same queue with modifiers captured on key, pointer and scroll events.
+pub fn Window.next_with_modifiers(mut win: Window, wait: bool) -> Option<(input.Event, input.Modifiers)> needs { Host } {
     if win.pending.pop_front() is .Some(e) { return .Some(e) }
     win.native.next(wait, mut win.pending)
 }
 
-fn Native.next(mut n: Native, wait: bool, mut pending: std.VecDeque<input.Event>) -> Option<input.Event> needs { Host } {
+fn Native.next(mut n: Native, wait: bool, mut pending: std.VecDeque<(input.Event, input.Modifiers)>) -> Option<(input.Event, input.Modifiers)> needs { Host } {
     match move n {
         .Windows(w) => {
-            let event = if std.os.target() is .Windows { w.next(wait) } else { .None }
+            let event = if std.os.target() is .Windows { w.next_with_modifiers(wait) } else { .None }
             n = .Windows(move w)
+            event
+        }
+        .Mac { window, resources, surface } => {
+            let event = if std.os.target() is .MacOs {
+                window.next(wait).map { move e => (e, appkit.modifiers(e)) }
+            } else { .None }
+            n = .Mac { window: move window, resources: move resources, surface: move surface }
             event
         }
         .X11 { window, keyboard } => {
             if std.os.target() is .Linux {
                 if window.next_input(wait) is .Some(raw) {
-                    keyboard.feed_input(window.native().0, raw) { e => pending.push_back(e) }
+                    keyboard.feed_input(window.native().0, raw) { e => pending.push_back((e, x11_input.modifiers(e))) }
                 }
             }
             n = .X11 { window: move window, keyboard: move keyboard }
@@ -139,6 +181,15 @@ fn Native.update(mut n: Native, move change: Update) -> bool {
                 .Atlas(mask) => w.atlas(move mask)
             }
             n = .Windows(move w)
+            ok
+        }
+        .Mac { window, resources, surface } => {
+            let ok = match move change {
+                .Upload { slot, picture } => resources.upload(slot, move picture)
+                .Forget(slot) => resources.forget(slot)
+                .Atlas(mask) => resources.atlas(move mask)
+            }
+            n = .Mac { window: move window, resources: move resources, surface: move surface }
             ok
         }
         .X11 { window, keyboard } => {
