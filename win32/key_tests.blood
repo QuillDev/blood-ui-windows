@@ -1,0 +1,8 @@
+namespace win32
+
+test "F1 and F12 keep their numbers but the adjacent keys stay unnamed" {
+    assert key(.Key { code: 0x6f, phase: .Down, action: 0x100, state: 1 }) == .None
+    assert key(.Key { code: 0x70, phase: .Down, action: 0x100, state: 1 }) == .Some(.Function(1))
+    assert key(.Key { code: 0x7b, phase: .Up, action: 0x101, state: 0xc0000001 }) == .Some(.Function(12))
+    assert key(.Key { code: 0x7c, phase: .Down, action: 0x100, state: 1 }) == .None
+}
