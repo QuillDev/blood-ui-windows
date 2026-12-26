@@ -1,0 +1,6 @@
+/// Draw into memory without a window, a GPU or a widget toolkit.
+Package {
+    name: "paint"
+    version: "0.1.0"
+    caps: []
+}

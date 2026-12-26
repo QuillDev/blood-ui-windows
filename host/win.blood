@@ -170,6 +170,8 @@ pub shareable extern service Win {
     fn calloc(n: u64, size: u64) -> u64 = "calloc";
     fn copy(to: u64, from: u64, n: u64) -> u64 = "memcpy";
     fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memcpy";
+    fn copy_pixels(to: u64, @ptr from: [u32], n: u64) -> u64 = "memcpy";
+    fn read_pixels(@ptr mut to: [u8], @ptr from: [u32], n: u64) -> u64 = "memcpy";
     fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy";
     @indirect fn live(f: u64, host: u64, e: ui.engine.HostEvent, ctx: u64) -> u64;
 }

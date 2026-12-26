@@ -319,8 +319,7 @@ fn Host.finish_closing(h: Host) needs { std.Unsafe, Win } {
         h.edit { mut s => s.gpu = 0 }
     }
     if s.plain != 0 {
-        let p = std.hot.box_into_inner<Plain>(s.plain)
-        p.close()
+        std.hot.box_drop<Plain>(s.plain)
         h.edit { mut s => s.plain = 0 }
     }
     s.canvas.drop()

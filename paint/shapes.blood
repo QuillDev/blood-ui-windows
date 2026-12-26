@@ -1,0 +1,52 @@
+/// Drawing commands use points unless noted. Rectangles are x, y, width, height.
+/// Colours are linear RGBA, with RGB already multiplied by alpha.
+namespace paint
+
+/// An all-zero rectangle means no clip. Radii run clockwise from the top left.
+@derive(Copy)
+pub struct Clip { rect: simd<f32, 4> = std.simd.f32x4.splat(0.0), radii: simd<f32, 4> = std.simd.f32x4.splat(0.0) }
+
+/// A rectangle, cutout, glass, pill, glow or gradient (kinds 0 through 5).
+@derive(Copy)
+pub struct Quad {
+    rect: simd<f32, 4>
+    fill: simd<f16, 4>
+    kind: u32 = 0
+    squircle: bool = false
+    prism: bool = true
+    radii: simd<f16, 4> = std.simd.f16x4.splat(0.0)
+    border: simd<f16, 4> = std.simd.f16x4.splat(0.0)
+    second_ink: simd<f16, 4> = std.simd.f16x4.splat(0.0)
+    shadow: simd<f16, 4> = std.simd.f16x4.splat(0.0)
+}
+
+/// A colour at each vertex. Bits 3, 4, 5 turn off smoothing on shared edges AB, BC, CA.
+@derive(Copy)
+pub struct Triangle {
+    a: simd<f32, 2>, b: simd<f32, 2>, c: simd<f32, 2>
+    ink_a: simd<f16, 4>, ink_b: simd<f16, 4>, ink_c: simd<f16, 4>
+    flags: u32 = 0
+}
+
+/// Start and control points, then end, half-width and length. `arc` holds the visible
+/// interval, tail feather in pixels and dash period. Kinds: line, quadratic, circle.
+@derive(Copy)
+pub struct Stroke {
+    ctrl: simd<f32, 4>, end_w: simd<f32, 4>, arc: simd<f16, 4>, ink: simd<f16, 4>
+    kind: u32 = 0, caps: u32 = 0, duty: u32 = 128
+}
+
+/// Tightly packed, straight-alpha sRGB bytes, red first.
+pub struct Bitmap { w: u64 = 0, h: u64 = 0, px: Vec<u8> = [] }
+
+/// Sample from (u0,v0) to (u1,v1) in normalized coordinates.
+@derive(Copy)
+pub struct Image { rect: simd<f32, 4>, uv: simd<f32, 4>, tint: simd<f16, 4> = std.simd.f16x4.splat(1.0) }
+
+/// A mask in a 2048-wide grayscale atlas. Position and size are pixels, origin is normalized.
+/// Polarity 0 is automatic, 1 is dark on light, 2 is light on dark. Feather is in 1/64 point.
+@derive(Copy)
+pub struct Glyph {
+    pos: simd<f32, 2>, size: simd<f16, 2>, uv_pos: simd<f16, 2>, color: simd<f16, 4>
+    polarity: u32 = 0, feather: u32 = 0
+}

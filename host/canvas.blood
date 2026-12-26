@@ -38,8 +38,14 @@ fn Canvas.update(c: Canvas, window: u64, top: u64, bottom: u64) -> bool needs { 
     let info = z.list([80, 0, 0, size, c.dc, start, 0, mix, 0x0a, area])
     Win.update_area(window, info) != 0
 }
-fn Canvas.same_row(c: Canvas, from: u64, row: u64) -> bool needs { std.Unsafe } {
+fn Canvas.same_row(c: Canvas, from: u64, pixels: [u32], row: u64) -> bool needs { std.Unsafe } {
     let offset = 4 * row * c.w.to_u64()
+    if from == 0 {
+        let start = row * c.w.to_u64()
+        let saved = std.ffi.Ptr.from_raw<u32>(c.at + offset)
+        for i in 0..c.w.to_u64() { if saved.read_at(i) != pixels[start + i] { return false } }
+        return true
+    }
     // A row can start on a four-byte boundary, so load arrays instead of aligned SIMD pointers.
     let a = std.ffi.Ptr.from_raw<[u32; 4]>(c.at + offset)
     let b = std.ffi.Ptr.from_raw<[u32; 4]>(from + offset)
@@ -56,21 +62,23 @@ fn Canvas.same_row(c: Canvas, from: u64, row: u64) -> bool needs { std.Unsafe } 
 }
 
 /// After the first successful update, Windows keeps the unchanged rows of a layered window.
-fn Host.show(h: Host, from: u64, w: u32, tall: u32) -> bool needs { std.Unsafe, Win } {
+fn Host.show(h: Host, from: u64, w: u32, tall: u32, pixels: [u32]) -> bool needs { std.Unsafe, Win } {
     let c = h.canvas(w, tall)
-    if c.at == 0 || from == 0 { return false }
+    if c.at == 0 || (from == 0 && pixels.len() != w.to_u64() * tall.to_u64()) { return false }
     let _ = Win.gdi_flush()
     let s = h.read()
     let row = w.to_u64() * 4
     let top: u64 = 0
     let bottom = tall.to_u64()
     if s.layered && c.shown {
-        while top < bottom && c.same_row(from, top) { top += 1 }
-        while bottom > top && c.same_row(from, bottom - 1) { bottom -= 1 }
+        while top < bottom && c.same_row(from, pixels, top) { top += 1 }
+        while bottom > top && c.same_row(from, pixels, bottom - 1) { bottom -= 1 }
     }
     let ok = true
     if top < bottom {
-        let _ = Win.copy(c.at + row * top, from + row * top, row * (bottom - top))
+        let size = row * (bottom - top)
+        if from == 0 { let _ = Win.copy_pixels(c.at + row * top, pixels[top * w.to_u64()..bottom * w.to_u64()], size) }
+        else { let _ = Win.copy(c.at + row * top, from + row * top, size) }
         let part = top > 0 || bottom < tall.to_u64()
         ok = (part && c.update(s.window, top, bottom)) || h.repaint()
         if s.layered && c.shown != ok { h.edit { mut s => s.canvas.shown = ok } }

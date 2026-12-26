@@ -747,7 +747,7 @@ fn Gpu.close(mut g: Gpu) needs { std.Unsafe, Win } {
 }
 
 /// Rebuild both kinds of texture from tight, red-first pixels before the first frame.
-fn Gpu.restore(mut g: Gpu, pictures: [Bitmap]) needs { std.Unsafe, Win } fails { Trouble } {
+fn Gpu.restore(mut g: Gpu, pictures: [paint.Bitmap]) needs { std.Unsafe, Win } fails { Trouble } {
     for i in 0..pictures.len() {
         let b = pictures[i]
         if b.w != 0 { g.upload(i, b.px, b.w.to_u32(), b.h.to_u32(), b.w * 4, RGBA)? }
