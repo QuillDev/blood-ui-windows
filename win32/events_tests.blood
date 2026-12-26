@@ -1,0 +1,37 @@
+namespace win32
+
+test "a surrogate pair types one character but cannot span a change of focus" {
+    let q = Queue {}
+    q.receive(0x102, 0xd83c, 1)
+    q.receive(0x102, 0xdf1f, 1)
+    assert q.events.pop_front() is .Some(.Text { scalar }) && scalar == 0x1f31f
+    q.receive(0x102, 0xd83c, 1)
+    q.receive(0x08, 0, 0)
+    q.receive(0x07, 0, 0)
+    q.receive(0x102, 0xdf1f, 1)
+    assert q.events.pop_front() is .Some(.Focus { active }) && !active
+    assert q.events.pop_front() is .Some(.Focus { active }) && active
+    assert q.events.pop_front().is_none()
+}
+
+test "losing capture cancels a drag outside the window but not a completed release" {
+    let q = Queue {}
+    q.receive(0x201, 1, 0x0004_0010)
+    q.receive(0x200, 1, 0xfff0_fffc)
+    q.receive(0x215, 0, 0)
+    assert q.events.pop_front() is .Some(.Pointer { phase, .. }) && phase == .Down
+    assert q.events.pop_front() is .Some(.Pointer { phase, x, y, .. }) && phase == .Move && x == -4.0 && y == -16.0
+    assert q.events.pop_front() is .Some(.Pointer { phase, x, y, .. }) && phase == .Cancel && x == -4.0 && y == -16.0
+    q.receive(0x201, 1, 0x0004_0010)
+    q.receive(0x202, 4, 0xfff0_fffc)
+    q.receive(0x215, 0, 0)
+    assert q.events.pop_front() is .Some(.Pointer { phase, .. }) && phase == .Down
+    assert q.events.pop_front() is .Some(.Pointer { phase, button, state, .. }) && phase == .Up && button == 1 && state == 4
+    assert q.events.pop_front().is_none()
+}
+
+test "a partial wheel turn up and a full turn left keep their axes and signs" {
+    let point = Point { x: 60, y: 70 }
+    assert scroll(0x20a, 0x003c_0004, point) is .Scroll { dx, dy, state, .. } && dx == 0.0 && dy == -0.5 && state == 4
+    assert scroll(0x20e, 0xff88_0008, point) is .Scroll { dx, dy, state, .. } && dx == -1.0 && dy == 0.0 && state == 8
+}

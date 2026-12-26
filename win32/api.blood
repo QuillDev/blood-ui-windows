@@ -1,0 +1,57 @@
+namespace win32
+
+@repr(C) @derive(Copy)
+struct Rect { left: i32 = 0, top: i32 = 0, right: i32 = 0, bottom: i32 = 0 }
+@repr(C) @derive(Copy)
+struct Point { x: i32, y: i32 }
+@repr(C) @derive(Copy)
+struct Track { size: u32 = 24, flags: u32 = 2, window: u64, hover: u32 = 0 }
+@repr(C) @derive(Copy)
+struct Message { window: u64 = 0, kind: u32 = 0, a: u64 = 0, b: u64 = 0, time: u32 = 0, x: i32 = 0, y: i32 = 0, private: u32 = 0 }
+@repr(C)
+struct Class {
+    size: u32 = 80, style: u32 = 3, callback: u64, extra: u32 = 0, window_extra: u32 = 0, instance: u64
+    icon: u64 = 0, cursor: u64, brush: u64 = 0, menu: u64 = 0, name: u64, small_icon: u64 = 0
+}
+@repr(C) @derive(Copy)
+struct Bitmap {
+    size: u32 = 40, width: i32, height: i32, planes: u16 = 1, depth: u16 = 32, compression: u32 = 0
+    bytes: u32 = 0, x: i32 = 0, y: i32 = 0, used: u32 = 0, important: u32 = 0, colours: u32 = 0
+}
+
+pub extern service Win {
+    @target(os: "windows") @c_symbol("blood_win32_message") fn callback() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>
+    @target(os: "windows") fn program(name: u64) -> u64 = "GetModuleHandleW";
+    @target(os: "windows") fn last_error() -> u32 = "GetLastError";
+    @target(os: "windows") fn cursor(module: u64, id: u64) -> u64 = "LoadCursorW";
+    @target(os: "windows") fn register(class: Class) -> u16 = "RegisterClassExW";
+    @target(os: "windows") fn follow_dpi(mode: i64) -> i32 = "SetProcessDpiAwarenessContext";
+    @target(os: "windows") fn dpi() -> u32 = "GetDpiForSystem";
+    @target(os: "windows") fn window_dpi(w: u64) -> u32 = "GetDpiForWindow";
+    @target(os: "windows") fn outer(mut rect: Rect, style: u32, menu: i32, ex: u32, dpi: u32) -> i32 = "AdjustWindowRectExForDpi";
+    @target(os: "windows") fn place(w: u64, after: u64, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32 = "SetWindowPos";
+    @target(os: "windows") fn create(ex: u32, class: u64, @ptr title: [u16], style: u32, x: i32, y: i32, width: i32, height: i32, parent: u64, menu: u64, instance: u64, param: u64) -> u64 = "CreateWindowExW";
+    @target(os: "windows") fn show(w: u64, how: i32) -> i32 = "ShowWindow";
+    @target(os: "windows") fn destroy(w: u64) -> i32 = "DestroyWindow";
+    @target(os: "windows") fn client(w: u64, mut rect: Rect) -> i32 = "GetClientRect";
+    @target(os: "windows") fn get(w: u64, index: i32) -> u64 = "GetWindowLongPtrW";
+    @target(os: "windows") fn set(w: u64, index: i32, value: u64) -> u64 = "SetWindowLongPtrW";
+    @target(os: "windows") fn default_message(w: u64, kind: u32, a: u64, b: u64) -> u64 = "DefWindowProcW";
+    @target(os: "windows") fn peek(mut m: Message, w: u64, first: u32, last: u32, how: u32) -> i32 = "PeekMessageW";
+    @target(os: "windows") fn translate(m: Message) -> i32 = "TranslateMessage";
+    @target(os: "windows") fn dispatch(m: Message) -> u64 = "DispatchMessageW";
+    @target(os: "windows") fn wait(n: u32, handles: u64, ms: u32, mask: u32, flags: u32) -> u32 = "MsgWaitForMultipleObjectsEx";
+    @target(os: "windows") fn quit(status: i32) = "PostQuitMessage";
+    @target(os: "windows") fn validate(w: u64, rect: u64) -> i32 = "ValidateRect";
+    @target(os: "windows") fn dc(w: u64) -> u64 = "GetDC";
+    @target(os: "windows") fn release(w: u64, dc: u64) -> i32 = "ReleaseDC";
+    @target(os: "windows") fn blit(dc: u64, x: i32, y: i32, width: u32, height: u32, left: i32, top: i32, first: u32, rows: u32, @ptr pixels: [u32], info: Bitmap, usage: u32) -> i32 = "SetDIBitsToDevice";
+    @target(os: "windows") fn to_client(w: u64, mut pt: Point) -> i32 = "ScreenToClient";
+    @target(os: "windows") fn track(mut t: Track) -> i32 = "TrackMouseEvent";
+    @target(os: "windows") fn capture(w: u64) -> u64 = "SetCapture";
+    @target(os: "windows") fn captured() -> u64 = "GetCapture";
+    @target(os: "windows") fn release_capture() -> i32 = "ReleaseCapture";
+    fn malloc(bytes: u64) -> u64 = "malloc";
+    fn copy(to: u64, @ptr name: [u16], bytes: u64) -> u64 = "memcpy";
+    fn free(p: u64) = "free";
+}
