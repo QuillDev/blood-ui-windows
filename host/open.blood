@@ -16,7 +16,7 @@ fn register() needs { std.Unsafe, Win } {
     })
 }
 
-fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win, Reader } {
+fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win, Reader, std.sys.Stdio } {
     let at = Win.calloc(1, std.mem.size_of<Shell>() + std.mem.size_of<Inbox>())
     if at == 0 { return 0 }
     let h = Host { at: at }
@@ -60,9 +60,7 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
     let thread = Win.thread()
     h.edit { mut s => s.com = com; s.thread = thread }
     let s = h.read()
-    let style: u32 = if s.panel { 0x8000_0000 } else { 0x00cf_0000 }
-    let ex: u32 = (if s.no_key { 0x0800_0000 } else { 0 }) | (if s.layered { 0x8_0000 } else { 0 }) | (if s.ignores_mouse { 0x20 } else { 0 }) | (if s.panel { 0x88 } else { 0 })
-    let window = Win.create_window(ex, wide(CLASS), wide(title), style, -2_147_483_648, -2_147_483_648, s.w.to_i32(), s.h.to_i32(), 0, 0, Win.program(0), at)
+    let window = h.create(wide(CLASS), wide(title))
     if window == 0 {
         h.edit { mut s => s.closing = true }
         h.leave()
@@ -86,4 +84,17 @@ fn open(w: u64, tall: u64, title: str, kind: u64) -> u64 needs { std.Unsafe, Win
     }
     h.leave()
     at
+}
+
+/// Borrow both strings so their cleanup can't overwrite the Windows error.
+fn Host.create(h: Host, class: [u16], title: [u16]) -> u64 needs { std.Unsafe, Win, std.sys.Stdio } {
+    let s = h.read()
+    let style: u32 = if s.panel { 0x8000_0000 } else { 0x00cf_0000 }
+    let ex: u32 = (if s.no_key { 0x0800_0000 } else { 0 }) | (if s.layered { 0x8_0000 } else { 0 }) | (if s.ignores_mouse { 0x20 } else { 0 }) | (if s.panel { 0x88 } else { 0 })
+    let window = Win.create_window(ex, class, title, style, -2_147_483_648, -2_147_483_648, s.w.to_i32(), s.h.to_i32(), 0, 0, Win.program(0), h.at)
+    if window == 0 {
+        let code = Win.last_error()
+        std.sys.Stdio.eprintln("ui win: CreateWindowExW failed ($code)")
+    }
+    window
 }

@@ -149,6 +149,7 @@ pub shareable extern service Win {
     @target(os: "windows") fn wait_screen() -> i32 = "DwmFlush";
     @target(os: "windows") fn setting(@ptr name: [u16], @ptr mut out: [u16], n: u32) -> u32 = "GetEnvironmentVariableW";
     @target(os: "windows") fn command_line() -> u64 = "GetCommandLineW";
+    @target(os: "windows") fn last_error() -> u32 = "GetLastError";
     @target(os: "windows") fn set_error(e: u32) = "SetLastError";
     @target(os: "windows") fn com_start(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
     @target(os: "windows") fn com_stop() = "CoUninitialize";
