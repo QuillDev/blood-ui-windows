@@ -1,0 +1,208 @@
+namespace metal
+
+@repr(C) @derive(Copy)
+struct Region { origin: Origin, size: Size }
+@repr(C) @derive(Copy)
+struct Clear { red: f64, green: f64, blue: f64, alpha: f64 }
+
+const BGRA_SRGB: u64 = 81
+const RGBA_SRGB: u64 = 71
+const R8: u64 = 10
+const ONE_MINUS_SOURCE_ALPHA: u64 = 5
+const ONE_MINUS_SOURCE1_ALPHA: u64 = 18
+const ATLAS_SLOT: u64 = vulkan.PICTURES + vulkan.OUTSIDE
+
+struct Draw {
+    library: Option<Object> = .None
+    pipelines: [Option<Object>; 6] = [.None; 6]
+    textures: Vec<Option<Object>> = []
+    fresh: bool = true
+    disabled: bool = false
+}
+
+fn Draw.release(d: Draw) needs { Metal } {
+    for entry in d.textures { if entry is .Some(texture) { Metal.release(texture) } }
+    for entry in d.pipelines { if entry is .Some(pipeline) { Metal.release(pipeline) } }
+    if d.library is .Some(library) { Metal.release(library) }
+}
+
+fn text(s: str) -> Object needs { Metal } {
+    let units = std.utf16.utf8_to_utf16(s)
+    Metal.text(Metal.string(), units, units.len())
+}
+
+fn compile(device: Object) -> Option<Object> needs { Metal } {
+    let options = Metal.make(Metal.options()) ?? return .None
+    defer Metal.release(options)
+    Metal.fast(options, 0)
+    Metal.library(device, text(SOURCE), options, 0)
+}
+
+/// Quads and holes use the same dual-source fragment output. Its second
+/// alpha attenuates the destination independently of the new colour.
+fn pipeline(device: Object, library: Object, kind: u64) -> Option<Object> needs { Metal } {
+    let name = match kind {
+        vulkan.QUAD | vulkan.HOLE => "quad"
+        vulkan.TRI => "tri"
+        vulkan.STROKE => "stroke"
+        vulkan.GLYPH => "glyph"
+        _ => "image"
+    }
+    let vs = Metal.function(library, text("${name}_vs")) ?? return .None
+    defer Metal.release(vs)
+    let fs = Metal.function(library, text("${name}_fs")) ?? return .None
+    defer Metal.release(fs)
+    let desc = Metal.make(Metal.pipeline_desc()) ?? return .None
+    defer Metal.release(desc)
+    Metal.vertex(desc, vs)
+    Metal.fragment(desc, fs)
+    let color = Metal.at(Metal.colors(desc), 0)
+    Metal.set_format(color, BGRA_SRGB)
+    Metal.blend(color, 1)
+    // A cutout removes coverage only. Ignore the optional AppKit tint.
+    let src = if kind == vulkan.HOLE { 0u64 } else { 1u64 }
+    let dst = if kind == vulkan.QUAD || kind == vulkan.HOLE { ONE_MINUS_SOURCE1_ALPHA } else { ONE_MINUS_SOURCE_ALPHA }
+    Metal.src_rgb(color, src)
+    Metal.src_alpha(color, src)
+    Metal.dst_rgb(color, dst)
+    Metal.dst_alpha(color, dst)
+    Metal.pipeline(device, desc, 0)
+}
+
+fn Draw.prepare(mut d: Draw, device: Object, frame: vulkan.Frame) -> bool needs { Metal } {
+    if d.disabled { return false }
+    if d.library.is_none() { d.library = compile(device) }
+    let library = d.library ?? return false
+    for s in frame.steps() {
+        if s.from == s.to { continue }
+        let i = s.what
+        if d.pipelines[i].is_none() {
+            d.pipelines[i] = pipeline(device, library, i)
+            if d.pipelines[i].is_none() { return false }
+        }
+    }
+    true
+}
+
+/// Never overwrite a texture referenced by a command still in flight.
+/// A committed command buffer retains the old one until it completes.
+fn Draw.replace(mut d: Draw, device: Object, slot: u64, w: u64, h: u64, data: [u8]) -> bool needs { Metal } {
+    let next: Option<Object> = .None
+    if !data.is_empty() {
+        let mask = slot == ATLAS_SLOT
+        let desc = Metal.two_d(Metal.texture_desc(), if mask { R8 } else { RGBA_SRGB }, w, h, 0)
+        let tex = Metal.allocate(device, desc) ?? return false
+        let area = Region { origin: Origin {}, size: Size { width: w, height: h, depth: 1 } }
+        Metal.replace(tex, area, 0, data, if mask { w } else { w * 4 })
+        next = .Some(tex)
+    }
+    if d.textures[slot] is .Some(old) { Metal.release(old) }
+    d.textures[slot] = next
+    true
+}
+
+fn Draw.sync(mut d: Draw, device: Object, mut resources: presenter.Resources) -> bool needs { Metal } {
+    if d.textures.is_empty() { d.textures = Vec.filled(ATLAS_SLOT + 1, .None) }
+    let count = if d.fresh { ATLAS_SLOT } else { resources.updates().len() }
+    for i in 0..count {
+        let slot = if d.fresh { i } else { resources.updates()[i] }
+        let b = resources.pictures()[slot]
+        if !d.replace(device, slot, b.w, b.h, b.px) { return false }
+    }
+    if d.fresh || resources.changed() {
+        if !d.replace(device, ATLAS_SLOT, vulkan.ATLAS, vulkan.ATLAS, resources.mask()) { return false }
+    }
+    resources.synced()
+    d.fresh = false
+    true
+}
+
+/// One immutable buffer per nonempty list. The encoder retains the buffers,
+/// so the next frame can be submitted before this one completes.
+fn instances(device: Object, f: vulkan.Frame, i: u64) -> Option<Object> needs { Metal } {
+    match i {
+        vulkan.QUAD => Metal.quads(device, f.quads(), f.quads().len() * std.mem.size_of<vulkan.QuadInst>(), 0)
+        vulkan.TRI => Metal.tris(device, f.tris(), f.tris().len() * std.mem.size_of<vulkan.TriInst>(), 0)
+        vulkan.GLYPH => Metal.glyphs(device, f.glyphs(), f.glyphs().len() * std.mem.size_of<vulkan.GlyphInst>(), 0)
+        vulkan.STROKE => Metal.strokes(device, f.strokes(), f.strokes().len() * std.mem.size_of<vulkan.StrokeInst>(), 0)
+        _ => Metal.images(device, f.images(), f.images().len() * std.mem.size_of<vulkan.ImageInst>(), 0)
+    }
+}
+
+fn Draw.encode(d: Draw, device: Object, encoder: Object, f: vulkan.Frame, w: u32, h: u32) -> bool needs { Metal } {
+    let (x, y, scale) = f.viewport()
+    let uniforms = [x.to_f32().to_bits(), y.to_f32().to_bits(), scale.to_bits(), 0u32]
+    Metal.vertex_bytes(encoder, uniforms, 16, 1)
+    Metal.fragment_bytes(encoder, uniforms, 16, 3)
+    Metal.fragment_bytes(encoder, [w.to_f32().to_bits(), h.to_f32().to_bits()], 8, 4)
+    // Metal requires a binding even if every instance has the no-clip sentinel.
+    let clips = if f.clips().is_empty() { Metal.buffer(device, std.mem.size_of<vulkan.ClipRect>(), 0) }
+        else { Metal.clips(device, f.clips(), f.clips().len() * std.mem.size_of<vulkan.ClipRect>(), 0) }
+    let buffer = clips ?? return false
+    defer Metal.release(buffer)
+    Metal.frags(encoder, buffer, 0, 2)
+    let lists: [Option<Object>; 6] = [.None; 6]
+    defer release_lists(lists)
+    for s in f.steps() {
+        if s.from == s.to { continue }
+        let i = if s.what == vulkan.HOLE { vulkan.QUAD } else { s.what }
+        if i == vulkan.IMAGE || i == vulkan.GLYPH {
+            let slot = if i == vulkan.IMAGE { s.slot } else { ATLAS_SLOT }
+            let .Some(tex) = d.textures[slot] else { continue }
+            Metal.bind(encoder, tex, 0)
+        }
+        if lists[i].is_none() { lists[i] = instances(device, f, i) }
+        let data = lists[i] ?? return false
+        let state = d.pipelines[s.what] ?? return false
+        Metal.select_pipeline(encoder, state)
+        Metal.verts(encoder, data, 0, 0)
+        Metal.frags(encoder, data, 0, 0)
+        // image_fs reads straight-alpha mode at 1 and viewport at 3.
+        if i == vulkan.IMAGE { Metal.fragment_bytes(encoder, [0u32], 4, 1) }
+        else { Metal.fragment_bytes(encoder, uniforms, 16, 1) }
+        Metal.draw(encoder, 3, 0, 6, s.to - s.from, s.from)
+    }
+    true
+}
+
+fn Presenter.render(mut p: Presenter, frame: vulkan.Frame, mut resources: presenter.Resources, w: u32, h: u32) -> bool needs { Metal } {
+    let pool = Metal.pool()
+    defer Metal.drain(pool)
+    if !p.draw.prepare(p.device, frame) {
+        p.draw.disabled = true
+        return false
+    }
+    if !p.uploads[p.next].finish() || !p.draw.sync(p.device, mut resources) { return false }
+    let .Some((drawable, texture)) = p.acquire(w, h) else { return false }
+    let commands = Metal.commands(p.queue) ?? return false
+    let pass = Metal.pass(Metal.pass_desc())
+    let color = Metal.at(Metal.colors(pass), 0)
+    Metal.target(color, texture)
+    Metal.load(color, 2) // clear
+    Metal.store(color, 1) // store
+    let c = frame.background().color
+    Metal.clear(color, Clear { red: c[0].to_f64(), green: c[1].to_f64(), blue: c[2].to_f64(), alpha: c[3].to_f64() })
+    let encoder = Metal.render(commands, pass) ?? return false
+    let ok = p.draw.encode(p.device, encoder, frame, w, h)
+    Metal.end(encoder)
+    if !ok { return false }
+    p.submit(commands, drawable)
+    true
+}
+
+/// Pair each presenter with one retained resource set. Report the rasterizer,
+/// not the final blit. A failed pipeline can still display software pixels.
+pub fn Presenter.present_frame(mut p: Presenter, f: vulkan.Frame, mut resources: presenter.Resources, mut surface: paint.Surface, w: u32, h: u32) -> Option<presenter.Backend> needs { Metal } {
+    let (x, y, scale) = f.viewport()
+    if w == 0 || h == 0 || w > 16_384 || h > 16_384 || x == 0 || y == 0 || !std.f32.is_finite(scale) || scale <= 0.0 { return .None }
+    if p.render(f, mut resources, w, h) {
+        if !surface.pixels().is_empty() { surface.reset() }
+        return .Some(.Metal)
+    }
+    if resources.draw(f, mut surface, w, h) && p.present(surface.pixels(), w, h) { return .Some(.Cpu) }
+    .None
+}
+
+fn release_lists(lists: [Option<Object>]) needs { Metal } {
+    for list in lists { if list is .Some(b) { Metal.release(b) } }
+}

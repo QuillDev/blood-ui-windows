@@ -253,3 +253,13 @@ pub fn Frame.batched(w: u32, h: u32, scale: f32, move quads: Vec<QuadInst>, move
         glyphs: move glyphs, images: move images, clips: move clips, steps: move steps
     })
 }
+
+/// Native batch data for other graphics drivers. Views borrow this frame.
+pub fn Frame.quads(f: Frame) -> [QuadInst] { f.quads.view_of() }
+pub fn Frame.tris(f: Frame) -> [TriInst] { f.tris.view_of() }
+pub fn Frame.strokes(f: Frame) -> [StrokeInst] { f.strokes.view_of() }
+pub fn Frame.glyphs(f: Frame) -> [GlyphInst] { f.glyphs.view_of() }
+pub fn Frame.images(f: Frame) -> [ImageInst] { f.images.view_of() }
+pub fn Frame.clips(f: Frame) -> [ClipRect] { f.clips.view_of() }
+pub fn Frame.steps(f: Frame) -> [Step] { f.steps.view_of() }
+pub fn Frame.viewport(f: Frame) -> (u32, u32, f32) { (f.w, f.h, f.scale) }

@@ -1,10 +1,21 @@
-/// The final Apple app links Metal, QuartzCore and libobjc, including when using a static archive.
+/// The final Apple app links Foundation, Metal, QuartzCore and libobjc, including when using a static archive.
 Package {
     name: "metal"
     version: "0.1.0"
+    deps: [Dep { name: "vulkan", allow_ffi: true }, Dep { name: "presenter", allow_ffi: true }, Dep { name: "paint" }]
     caps: []
     ffi: Ffi {
         symbols: [
+            "NSString", "stringWithCharacters:length:", "new", "MTLCompileOptions"
+            "setFastMathEnabled:", "newLibraryWithSource:options:error:", "newFunctionWithName:", "MTLRenderPipelineDescriptor"
+            "setVertexFunction:", "setFragmentFunction:", "colorAttachments", "objectAtIndexedSubscript:"
+            "setBlendingEnabled:", "setSourceRGBBlendFactor:", "setSourceAlphaBlendFactor:", "setDestinationRGBBlendFactor:"
+            "setDestinationAlphaBlendFactor:", "newRenderPipelineStateWithDescriptor:error:", "MTLTextureDescriptor", "texture2DDescriptorWithPixelFormat:width:height:mipmapped:"
+            "newTextureWithDescriptor:", "replaceRegion:mipmapLevel:withBytes:bytesPerRow:", "MTLRenderPassDescriptor", "renderPassDescriptor"
+            "setTexture:", "setLoadAction:", "setStoreAction:", "setClearColor:"
+            "renderCommandEncoderWithDescriptor:", "setRenderPipelineState:", "setVertexBuffer:offset:atIndex:", "setFragmentBuffer:offset:atIndex:"
+            "setVertexBytes:length:atIndex:", "setFragmentBytes:length:atIndex:", "setFragmentTexture:atIndex:", "drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"
+            "newBufferWithBytes:length:options:"
             "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "objc_retain", "objc_release"
             "MTLCreateSystemDefaultDevice", "device", "setDevice:", "setPixelFormat:", "setFramebufferOnly:"
             "setPresentsWithTransaction:", "setDrawableSize:", "nextDrawable", "texture", "width", "height", "pixelFormat", "isFramebufferOnly"

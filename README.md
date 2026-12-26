@@ -4,7 +4,7 @@ Native drawing and input in [Blood](https://github.com/anomalyco/blood). Use the
 
 ## One desktop app on Windows, Linux and macOS
 
-Use Blood 0.0.23 on a 64-bit target. Build with the Windows SDK, the Linux X11 and xkbcommon development libraries or the macOS SDK. On Windows and Linux the Vulkan loader is optional. The CPU draws the same commands if the driver is missing or lost. A later frame retries Vulkan. On macOS the CPU draws the frame. Metal presents it, or Core Graphics if Metal could not open. No UI kit or Vulkan SDK is needed.
+Use Blood 0.0.23 on a 64-bit target. Build with the Windows SDK, the Linux X11 and xkbcommon development libraries or the macOS SDK. On Windows and Linux the Vulkan loader is optional. The CPU draws the same commands if the driver is missing or lost. A later frame retries Vulkan. On macOS, Metal draws the frame on the GPU. If the shaders fail, the CPU draws it instead. If Metal cannot open, Core Graphics presents the CPU pixels. No UI kit or Vulkan SDK is needed.
 
 For a separate workspace, include `desktop`, `paint`, `input`, `recovery`, `presenter`, `vulkan`, `win32`, `win32_vulkan`, `x11`, `x11_input`, `x11_text`, `x11_vulkan`, `appkit` and `metal`. Only the target's libraries are linked. Give the app `ffi: Ffi {}` and these dependencies:
 
@@ -159,13 +159,13 @@ Use `touch/package.blood` as the app dependency and link example. Include `andro
 
 ## Present on Apple platforms
 
-For a standalone macOS window use `desktop` or `appkit.Window`. If your framework already owns a dedicated `CAMetalLayer`, include `metal_frame`, `metal`, `paint`, `presenter`, `recovery` and `vulkan`. Link Metal, QuartzCore and libobjc in the final app. Provide `metal.Metal` on the main thread.
+For a standalone macOS window use `desktop` or `appkit.Window`. If your framework already owns a dedicated `CAMetalLayer`, include `metal_frame`, `metal`, `paint`, `presenter`, `recovery` and `vulkan`. Link Foundation, Metal, QuartzCore and libobjc in the final app. Provide `metal.Metal` on the main thread.
 
-Create a `metal_frame.Renderer` with `new()` and pass the live layer pointer to `attach(layer)`. `present(frame, width, height)` takes the same recorded frame as the desktop and Android paths. Dimensions are physical pixels. A successful submission reports `Cpu`: the CPU draws the shapes and Metal blits the pixels. For raw pixels alone use `metal.Presenter`.
+Create a `metal_frame.Renderer` with `new()` and pass the live layer pointer to `attach(layer)`. `present(frame, width, height)` takes the same recorded frame as the desktop and Android paths. Dimensions are physical pixels. A successful submission reports `Metal` for GPU drawing or `Cpu` for software drawing followed by a Metal blit. For raw pixels alone use `metal.Presenter`.
 
 The renderer retains and configures the layer. `detach()` releases it but keeps images and the glyph mask for the next layer. If a replacement fails to attach, the existing binding stays in place. Finish with `metal_frame.Renderer.close(move renderer)`.
 
-Only cross-linked macOS and Mac Catalyst builds have been checked. No live Apple display or iPhone SDK was available.
+Tested on Apple silicon with a live macOS window and a separate layer. Mac Catalyst was cross-linked only. The iPhone SDK and hardware have not been tested.
 
 ## What works in the Windows ui adapter
 

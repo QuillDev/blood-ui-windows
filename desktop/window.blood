@@ -55,7 +55,7 @@ pub fn Window.close(move window: Window) needs { Host, std.Unsafe } {
     }
 }
 
-/// Reports the rasterizer. macOS draws CPU pixels even with Metal presentation.
+/// Reports the rasterizer, including CPU fallback on a Metal layer.
 /// None means nothing was shown. Handle queued events before retrying.
 pub fn Window.present(mut win: Window, frame: vulkan.Frame) -> Option<presenter.Backend> needs { Host, std.Unsafe } {
     win.native.present(frame)
@@ -70,14 +70,11 @@ fn Native.present(mut n: Native, frame: vulkan.Frame) -> Option<presenter.Backen
             result
         }
         .Mac { window, resources, surface } => {
-            let shown = false
-            if std.os.target() is .MacOs {
-                if window.size() is .Some((w, h)) && resources.draw(frame, mut surface, w, h) {
-                    shown = window.present(surface.pixels(), w, h)
-                }
-            }
+            let shown = if std.os.target() is .MacOs {
+                window.present_frame(frame, mut resources, mut surface)
+            } else { .None }
             n = .Mac { window: move window, resources: move resources, surface: move surface }
-            if shown { .Some(.Cpu) } else { .None }
+            shown
         }
         .X11 { window, keyboard } => {
             let result = if std.os.target() is .Linux { window.present(frame, now) } else { .None }

@@ -6,7 +6,7 @@ priv linear enum Renderer {
 }
 
 /// Choose before attaching the layer. CAMetalLayer owns its drawable contents;
-/// CPU frames need an ordinary CALayer instead. Both return an owned layer.
+/// Core Graphics needs an ordinary CALayer instead. Both return an owned layer.
 priv fn open_renderer() -> (Object, Renderer) needs { AppKit, metal.Metal, std.Unsafe } fails { Unavailable } {
     if AppKit.make(AppKit.metal_layer()) is .Some(layer) {
         let presenter: Option<metal.Presenter> = try metal.Presenter.open(layer.raw)
@@ -26,7 +26,7 @@ priv fn close_renderer(move renderer: Renderer) needs { AppKit, metal.Metal } {
     }
 }
 
-priv fn present_frame(mut renderer: Renderer, layer: Object, pixels: [u32], w: u32, h: u32) -> bool needs { AppKit, metal.Metal } {
+priv fn present_pixels(mut renderer: Renderer, layer: Object, pixels: [u32], w: u32, h: u32) -> bool needs { AppKit, metal.Metal } {
     match move renderer {
         .Metal(p) => {
             let shown = p.present(pixels, w, h)
@@ -58,4 +58,19 @@ priv fn bitmap(layer: Object, space: Object, pixels: [u32], w: u64, h: u64) -> b
     AppKit.contents(layer, image)
     AppKit.commit(transaction)
     true
+}
+
+fn draw(mut renderer: Renderer, layer: Object, frame: vulkan.Frame, mut resources: presenter.Resources,
+    mut surface: paint.Surface, w: u32, h: u32) -> Option<presenter.Backend> needs { AppKit, metal.Metal } {
+    match move renderer {
+        .Metal(p) => {
+            let shown = p.present_frame(frame, mut resources, mut surface, w, h)
+            renderer = .Metal(move p)
+            shown
+        }
+        .Bitmap(space) => {
+            renderer = .Bitmap(space)
+            if resources.draw(frame, mut surface, w, h) && bitmap(layer, space, surface.pixels(), w.to_u64(), h.to_u64()) { .Some(.Cpu) } else { .None }
+        }
+    }
 }
