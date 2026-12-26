@@ -5,10 +5,11 @@ pub linear struct Renderer {
     priv window: u64 = 0
     priv device: Option<vulkan.Device> = .None
     priv cpu: paint.Surface
+    priv resources: presenter.Resources
     priv policy: recovery.Policy = recovery.Policy.new()
 }
 
-pub fn Renderer.new() -> Renderer { Renderer { cpu: paint.Surface.new() } }
+pub fn Renderer.new() -> Renderer { Renderer { cpu: paint.Surface.new(), resources: presenter.Resources.new() } }
 
 pub fn Renderer.detach(mut r: Renderer) needs { std.Unsafe, vulkan.Driver } {
     if r.window == 0 { return }
@@ -28,7 +29,7 @@ pub fn Renderer.close(move r: Renderer) needs { std.Unsafe, vulkan.Driver } {
     if move device is .Some(d) { vulkan.Device.close(move d) }
 }
 
-/// Record untextured draws once in physical pixels. Keep the window alive through detach.
+/// Record draws once in physical pixels. Keep the window alive through detach.
 /// False means nothing was posted. Retry on the next redraw.
 pub fn Renderer.present(mut r: Renderer, window: u64, draw: |mut vulkan.Frame, u32, u32| -> () from { draw }) -> bool needs { std.Unsafe, android.Ndk, vulkan.Driver } {
     if window == 0 { return false }
@@ -39,8 +40,8 @@ pub fn Renderer.present(mut r: Renderer, window: u64, draw: |mut vulkan.Frame, u
     let h = height.to_u32()
     let frame = vulkan.Frame.new(w, h, 1.0)
     draw(mut frame, w, h)
-    if r.acquire(window) is .Some(d) {
-        let shown: Option<bool> = try d.present(frame, w, h)
+    if r.acquire(window) is .Some((d, opening)) {
+        let shown: Option<bool> = try r.resources.present(mut d, opening, frame, w, h)
         if shown is .Some(ok) {
             if ok { r.policy.presented() }
             r.retain(move d)
@@ -49,26 +50,44 @@ pub fn Renderer.present(mut r: Renderer, window: u64, draw: |mut vulkan.Frame, u
         vulkan.Device.close(move d)
         r.policy.lost(std.perf.now_ns())
     }
-    android.present_frame(window, mut r.cpu) { mut p, w, h => frame.draw(mut p, w, h) }
+    replay(window, mut r.cpu, r.resources, frame)
+}
+
+priv fn replay(window: u64, mut cpu: paint.Surface, resources: presenter.Resources, frame: vulkan.Frame) -> bool needs { std.Unsafe, android.Ndk } {
+    android.present_frame(window, mut cpu) { mut p, w, h => resources.draw(frame, mut p, w, h) }
 }
 
 /// After the first CPU lock Android keeps the producer connected even after
 /// unlockAndPost. Only a fresh surface can take a Vulkan swapchain again.
-priv fn Renderer.acquire(mut r: Renderer, window: u64) -> Option<vulkan.Device> needs { std.Unsafe, vulkan.Driver } {
-    if window == r.window { return r.device.take() }
+priv fn Renderer.acquire(mut r: Renderer, window: u64) -> Option<(vulkan.Device, bool)> needs { std.Unsafe, vulkan.Driver } {
+    if window == r.window {
+        if r.device.take() is .Some(d) { return .Some((move d, false)) }
+        return .None
+    }
     r.detach()
     r.window = window
     if r.device.take() is .Some(d) {
         let attached: Option<()> = try d.attach_android(window)
-        if attached.is_some() { return .Some(move d) }
+        if attached.is_some() { return .Some((move d, false)) }
         vulkan.Device.close(move d)
     }
     if !r.policy.can_open(std.perf.now_ns()) { return .None }
     let device: Option<vulkan.Device> = try vulkan.Device.open(.Android { window })
-    if device.is_none() { r.policy.lost(std.perf.now_ns()) }
-    move device
+    if move device is .Some(d) { return .Some((move d, true)) }
+    r.policy.lost(std.perf.now_ns())
+    .None
 }
 
 priv fn Renderer.retain(mut r: Renderer, move d: vulkan.Device) needs { std.Unsafe, vulkan.Driver } {
     if std.mem.replace(mut r.device, .Some(move d)) is .Some(old) { vulkan.Device.close(move old) }
 }
+
+/// Retain tight RGBA pixels for CPU fallback and window or device replacement.
+pub fn Renderer.upload(mut r: Renderer, slot: u64, move picture: paint.Bitmap) -> bool {
+    r.resources.upload(slot, move picture)
+}
+
+pub fn Renderer.forget(mut r: Renderer, slot: u64) -> bool { r.resources.forget(slot) }
+
+/// Replace the 2048 by 2048 single-channel glyph mask.
+pub fn Renderer.atlas(mut r: Renderer, move mask: Vec<u8>) -> bool { r.resources.atlas(move mask) }
